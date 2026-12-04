@@ -23,6 +23,8 @@ prefix and the image name.
 - `web/ui/src/shared/` is a copy of the `web-shared` repo. Change it
   there, not here.
 - IDs are UUID strings; timestamps are RFC3339 UTC strings.
+- huma ignores embedded structs, in inputs and in answers: repeat the
+  fields. A title page once came back with no title because of this.
 - The parent folder may hold a `go.work` that does not list this module:
   run Go with `GOWORK=off` there.
 

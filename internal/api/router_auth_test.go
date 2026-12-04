@@ -438,7 +438,8 @@ func TestCatalog_ARequesterCanSearchAndLearnsNothingElse(t *testing.T) {
 		t.Fatalf("search = %d %s", code, body)
 	}
 	code, body = sam.do("GET", "/api/v1/shows/95396", "")
-	if code != 200 || !strings.Contains(body, `"seasons":[{"number":1,"episodes":9`) || !strings.Contains(body, `"availability":"none"`) {
+	if code != 200 || !strings.Contains(body, `"seasons":[{"number":1,"episodes":9`) ||
+		!strings.Contains(body, `"kind":"show","tmdb_id":95396,"title":"Severance","year":2022`) || !strings.Contains(body, `"availability":"none","backdrop_path"`) {
 		t.Fatalf("show = %d %s", code, body)
 	}
 	if code, _ := sam.do("GET", "/api/v1/movies/1", ""); code != http.StatusNotFound {

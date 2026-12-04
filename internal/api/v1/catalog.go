@@ -75,8 +75,17 @@ type seasonBody struct {
 	Availability string `json:"availability" enum:"none,added,partial,available"`
 }
 
+// titleDetailBody repeats titleBody's fields instead of embedding it:
+// huma leaves an embedded struct's fields out of the answer.
 type titleDetailBody struct {
-	titleBody
+	Kind           string       `json:"kind" enum:"movie,show"`
+	TMDBID         int          `json:"tmdb_id"`
+	Title          string       `json:"title"`
+	Year           int          `json:"year,omitempty"`
+	Overview       string       `json:"overview,omitempty"`
+	PosterPath     string       `json:"poster_path,omitempty" doc:"TMDB image path"`
+	Rating         float64      `json:"rating,omitempty" doc:"TMDB score out of 10"`
+	Availability   string       `json:"availability" enum:"none,added,partial,available"`
 	BackdropPath   string       `json:"backdrop_path,omitempty" doc:"TMDB image path"`
 	Genres         []string     `json:"genres"`
 	Cast           []castBody   `json:"cast"`
@@ -150,7 +159,9 @@ func RegisterCatalogRoutes(api huma.API, svc *catalog.Service) {
 				return nil, catalogError(kind, err)
 			}
 			body := titleDetailBody{
-				titleBody: toTitle(d.Item), BackdropPath: d.BackdropPath, Genres: d.Genres,
+				Kind: string(d.Kind), TMDBID: d.TMDBID, Title: d.Title, Year: d.Year, Overview: d.Overview,
+				PosterPath: d.PosterPath, Rating: d.Rating, Availability: string(d.Availability),
+				BackdropPath: d.BackdropPath, Genres: d.Genres,
 				RuntimeMinutes: d.RuntimeMinutes, ReleaseDate: d.ReleaseDate,
 				Network: d.Network, Status: d.Status, FirstAirDate: d.FirstAirDate,
 				Cast: make([]castBody, 0, len(d.Cast)), Seasons: make([]seasonBody, 0, len(d.Seasons)),
