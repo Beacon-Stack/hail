@@ -3,8 +3,8 @@
 Where the people who watch your library ask for movies and shows. Part of
 the Beacon media stack.
 
-> **Status: early development.** Signing in works. Searching, asking for a
-> title, approving and fetching are not built yet. "Requests" is a working
+> **Status: early development.** Signing in and searching work. Asking
+> for a title, approving and fetching are not built yet. "Requests" is a working
 > name.
 
 ## What it does today
@@ -14,6 +14,12 @@ the Beacon media stack.
   owns, or has been given access to, your Plex server.
 - **The owner runs it.** The Plex server's owner is the admin. Everyone
   else can (soon) ask for things, and nothing more.
+- **Search** movies and shows in one box, with what your library already
+  has of each: nothing, added, some episodes, or ready to watch. Movies
+  come from Prism and shows from Pilot, both found through Pulse; if one
+  is down the other half still works.
+- **Title pages** with the overview, cast and, for a show, each season's
+  state. The home page lists what is trending and coming soon.
 - **People page** for admins: who has signed in, make someone an admin,
   block someone.
 
@@ -47,7 +53,8 @@ Settings can come from `config.yaml` (see `config.example.yaml`) or from
 
 Each person's Plex account number and name, and their sessions. It asks
 plex.tv who is signing in and which servers they can use, then forgets the
-Plex token: none is stored. It never touches media files.
+Plex token: none is stored. It never touches media files. Posters and
+cast photos are loaded by the browser straight from TMDB.
 
 ## API
 
@@ -59,6 +66,9 @@ Interactive docs are at `/api/docs` (admins). Scripts send the API key
 | `GET /api/v1/auth/me` | Who is signed in, and whether the app is set up |
 | `POST /api/v1/auth/plex/start`, `/check` | Sign in with Plex |
 | `POST /api/v1/auth/logout` | Sign out |
+| `GET /api/v1/search?q=` | Movies and shows matching a title |
+| `GET /api/v1/browse?kind=&category=` | Trending, popular or coming soon |
+| `GET /api/v1/movies/{tmdbId}`, `/shows/{tmdbId}` | A title's page |
 | `GET /api/v1/people` | Everyone who has signed in (admin) |
 | `PATCH /api/v1/people/{id}` | Change a role, block or unblock (admin) |
 

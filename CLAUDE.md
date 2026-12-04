@@ -4,7 +4,7 @@ Requests is where the people who watch a Beacon library ask for movies and
 shows. It is the only Beacon app meant for people who are not its owner,
 and the one most likely to be reachable from the internet. Registered with
 Pulse as type `request-manager`. Port 8686. The plan is
-`../plans/requests-app.md`; sign-in is built, search and requests are not.
+`../plans/requests-app.md`; sign-in and search are built, requests are not.
 
 "Requests" is a working name. It lives in one constant,
 `internal/version/version.go`, plus the module path, the `REQUESTS_` env
@@ -40,6 +40,8 @@ internal/events/          in-process event bus
 internal/core/plexid/     plex.tv: sign-in pin, account, the servers it can use
 internal/core/plexidtest/ a stand-in plex.tv for tests
 internal/core/users/      who is let in and as what; sessions
+internal/core/catalog/    search, lists and title pages, asked of Prism and Pilot
+internal/core/catalogtest/ stand-ins for Prism and Pilot in tests
 web/ui/                   React + Vite; phone first, no sidebar
 ```
 
@@ -85,6 +87,23 @@ the test.
 plex.tv's answers were checked against the real service on 2026-12-04;
 `plexidtest` copies their shape. The whole sign-in has not yet been done
 by hand with a second Plex account.
+
+## Prism and Pilot
+
+- No TMDB client here. Movies are asked of Prism and shows of Pilot
+  (`/api/v1/discover/...`), found through Pulse by type `media-manager`
+  plus `content:movies` or `content:tv`. Tracker and Morse declare those
+  capabilities too, so the capability alone is not enough.
+- "In the library" is not "ready to watch". Availability is worked out
+  from each app's own list (`catalog.readMovies`, `readShows`), read at
+  most once a minute, not from the discover results' `in_library` (which
+  Pilot's lists do not carry at all).
+- A failure reaching either app is logged in full and answered with
+  "Movies/Shows cannot be looked up right now" and nothing else: the
+  reason can hold internal addresses, and the caller may be any
+  requester. Their API keys stay inside `catalog`.
+- One app being down must leave the other half working
+  (`TestSearch_OneAppDownLeavesTheOtherHalf`).
 
 ## Regression guard: config from environment
 
