@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SignInPage, { POLL_MS } from "./SignInPage";
 
@@ -61,6 +61,16 @@ async function polled(check: () => void) {
   }
 }
 
+/**
+ * The button once it can be pressed. It is on the page, disabled, while
+ * the app is still being asked who is signed in; a click then does nothing.
+ */
+async function signInButton() {
+  const button = await screen.findByRole("button", { name: "Sign in with Plex" });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}
+
 describe("SignInPage", () => {
   it("opens Plex, waits, and goes where the person was headed once approved", async () => {
     let approved = false;
@@ -92,7 +102,7 @@ describe("SignInPage", () => {
         json({ status: "refused", message: "Your Plex account does not have access to nas." }),
     });
     render(<SignInPage />);
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole("button", { name: "Sign in with Plex" }));
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await signInButton());
     await polled(() => expect(screen.getByRole("alert")).toHaveTextContent("does not have access to nas"));
     expect(screen.getByRole("button", { name: "Try again with Plex" })).toBeEnabled();
     expect(assign).not.toHaveBeenCalled();
@@ -106,7 +116,7 @@ describe("SignInPage", () => {
       "/api/v1/auth/plex/check": () => json({ status: "waiting" }),
     });
     render(<SignInPage />);
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole("button", { name: "Sign in with Plex" }));
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await signInButton());
 
     expect(await screen.findByText(/did not open the Plex page/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Plex to sign in" })).toHaveAttribute(
