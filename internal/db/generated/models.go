@@ -21,6 +21,8 @@ type Request struct {
 	CreatedAt     string  `json:"createdAt"`
 	DecidedAt     *string `json:"decidedAt"`
 	AvailableAt   *string `json:"availableAt"`
+	AllSeasons    int64   `json:"allSeasons"`
+	Seasons       string  `json:"seasons"`
 }
 
 type RequestFollower struct {

@@ -423,6 +423,10 @@ type Season struct {
 	AirDate  string
 	// Availability is NotInLibrary when the show is not in Pilot.
 	Availability Availability
+	// Requestable is true when asking for the season would change
+	// something: Pilot does not have the show, or has the season switched
+	// off and incomplete. A season Pilot is already fetching is not.
+	Requestable bool
 }
 
 // Detail is everything shown on a title's page.
@@ -502,16 +506,15 @@ func (s *Service) Title(ctx context.Context, kind Kind, tmdbID int) (Detail, err
 
 	d.Network, d.Status, d.FirstAirDate = body.Network, body.Status, body.FirstAirDate
 	files := map[int]int{}
+	monitored := map[int]bool{}
 	if inLibrary {
-		var seasons []struct {
-			Number int `json:"season_number"`
-			Files  int `json:"episode_file_count"`
-		}
-		if err := s.get(ctx, Show, "/api/v1/series/"+url.PathEscape(o.id)+"/seasons", nil, &seasons); err != nil {
+		seasons, err := s.pilotSeasons(ctx, o.id)
+		if err != nil {
 			return Detail{}, err
 		}
 		for _, sn := range seasons {
 			files[sn.Number] = sn.Files
+			monitored[sn.Number] = sn.Monitored
 		}
 	}
 	for _, sn := range body.Seasons {
@@ -523,7 +526,10 @@ func (s *Service) Title(ctx context.Context, kind Kind, tmdbID int) (Detail, err
 		if inLibrary {
 			a = showAvailability(sn.Episodes, files[sn.Number])
 		}
-		d.Seasons = append(d.Seasons, Season{Number: sn.Number, Episodes: sn.Episodes, AirDate: sn.AirDate, Availability: a})
+		d.Seasons = append(d.Seasons, Season{
+			Number: sn.Number, Episodes: sn.Episodes, AirDate: sn.AirDate, Availability: a,
+			Requestable: !inLibrary || (a != Available && !monitored[sn.Number]),
+		})
 	}
 	return d, nil
 }

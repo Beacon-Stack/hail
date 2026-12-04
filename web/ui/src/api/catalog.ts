@@ -25,9 +25,15 @@ export interface Season {
   episodes: number;
   air_date?: string;
   availability: Availability;
+  /** Asking for it would fetch something: not here, not already being fetched. */
+  requestable: boolean;
 }
 
 export interface TitleDetail extends Title {
+  /** Shows: the request in progress is for every season. */
+  request_all_seasons?: boolean;
+  /** Shows: the seasons the request in progress is for, when not all. */
+  request_seasons?: number[];
   backdrop_path?: string;
   genres: string[];
   cast: { name: string; character?: string; profile_path?: string }[];

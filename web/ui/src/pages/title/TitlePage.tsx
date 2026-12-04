@@ -49,9 +49,7 @@ export function whatNow(t: TitleDetail): string {
         ? "Your request was approved, but it could not be added yet. The owner has been shown why."
         : "You asked for this. It is waiting for the owner to approve it.";
   }
-  return t.kind === "movie"
-    ? "This is not in the library."
-    : "This is not in the library. Asking for shows is not built yet; movies can be asked for.";
+  return t.kind === "movie" ? "This is not in the library." : "This is not in the library. Choose the seasons you want below.";
 }
 
 /** The button and note for asking for a movie. */
@@ -98,8 +96,37 @@ function Ask({ title }: { title: TitleDetail }) {
   );
 }
 
-function SeasonRow({ season }: { season: Season }) {
+/** Whether the request in progress for a show includes a season. */
+function asked(t: TitleDetail, season: number): boolean {
+  return Boolean(t.request) && (t.request_all_seasons === true || (t.request_seasons ?? []).includes(season));
+}
+
+function SeasonRow({
+  season,
+  title,
+  first,
+  picked,
+  disabled,
+  onPick,
+}: {
+  season: Season;
+  title: TitleDetail;
+  first: boolean;
+  picked: boolean;
+  disabled: boolean;
+  onPick?: (on: boolean) => void;
+}) {
   const year = season.air_date?.slice(0, 4);
+  const isAsked = season.availability !== "available" && asked(title, season.number);
+  const words = (
+    <>
+      <span style={{ fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)" }}>Season {season.number}</span>
+      <span style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>
+        {season.episodes === 1 ? "1 episode" : `${season.episodes} episodes`}
+        {year ? ` · ${year}` : ""}
+      </span>
+    </>
+  );
   return (
     <li
       style={{
@@ -107,23 +134,129 @@ function SeasonRow({ season }: { season: Season }) {
         flexWrap: "wrap",
         alignItems: "center",
         gap: "6px 12px",
-        padding: "12px 16px",
-        borderTop: season.number === 1 ? "none" : "1px solid var(--color-border-subtle)",
+        minHeight: 48,
+        padding: "8px 16px",
+        borderTop: first ? "none" : "1px solid var(--color-border-subtle)",
       }}
     >
-      <span style={{ fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)" }}>Season {season.number}</span>
-      <span style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>
-        {season.episodes === 1 ? "1 episode" : `${season.episodes} episodes`}
-        {year ? ` · ${year}` : ""}
-      </span>
+      {onPick ? (
+        <label className="rq-check">
+          <input type="checkbox" checked={picked} disabled={disabled} onChange={(e) => onPick(e.target.checked)} />
+          {words}
+        </label>
+      ) : (
+        <span className="rq-check">{words}</span>
+      )}
       <span style={{ marginLeft: "auto" }}>
-        {season.availability === "none" ? (
-          <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>Not in the library</span>
+        {isAsked ? (
+          <RequestedBadge mine={title.request_mine} />
+        ) : season.availability === "none" ? (
+          <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+            {season.requestable || title.availability === "none" ? "Not in the library" : "Being looked for"}
+          </span>
         ) : (
           <AvailabilityBadge availability={season.availability} />
         )}
       </span>
     </li>
+  );
+}
+
+/** The seasons of a show, with boxes to tick for the ones to ask for. */
+function Seasons({ title: t }: { title: TitleDetail }) {
+  const create = useCreateRequest();
+  const [all, setAll] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [note, setNote] = useState("");
+
+  // A season can be ticked when asking would fetch it, unless this
+  // person's own request already includes it.
+  const canPick = (s: Season) => s.requestable && !(t.request_mine && asked(t, s.number));
+  const pickable = t.seasons.filter(canPick);
+  const offerAll = pickable.length > 0 && !(t.request_mine && t.request_all_seasons);
+  const chosen = picked.filter((n) => pickable.some((s) => s.number === n));
+  const count = all ? pickable.length : chosen.length;
+
+  function ask() {
+    create.mutate(
+      { kind: "show", tmdb_id: t.tmdb_id, note: note.trim() || undefined, ...(all ? { all_seasons: true } : { seasons: chosen }) },
+      {
+        onSuccess: ({ request, joined }) => {
+          setPicked([]);
+          setAll(false);
+          setNote("");
+          toast.success(
+            joined
+              ? `You were added to the request for ${t.title}.`
+              : request.status === "pending"
+                ? `Asked for ${t.title}. It is waiting for approval.`
+                : request.status === "failed"
+                  ? `${t.title} could not be added. See Requests for why.`
+                  : `${t.title} is being fetched.`,
+          );
+        },
+        onError: (err) => toast.error(err instanceof Error ? err.message : "Could not ask for it."),
+      },
+    );
+  }
+
+  return (
+    <section aria-label="Seasons" style={{ position: "relative", maxWidth: 680 }}>
+      <h2 style={sectionHeading}>Seasons</h2>
+      <ul
+        style={{
+          listStyle: "none",
+          margin: 0,
+          padding: 0,
+          background: "var(--color-bg-surface)",
+          border: "1px solid var(--color-border-subtle)",
+          borderRadius: 12,
+        }}
+      >
+        {offerAll && (
+          <li style={{ display: "flex", alignItems: "center", minHeight: 48, padding: "8px 16px" }}>
+            <label className="rq-check">
+              <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+              <span style={{ fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)" }}>Every season</span>
+              <span style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>and new ones as they come out</span>
+            </label>
+          </li>
+        )}
+        {t.seasons.map((s, i) => (
+          <SeasonRow
+            key={s.number}
+            season={s}
+            title={t}
+            first={!offerAll && i === 0}
+            picked={all ? canPick(s) : chosen.includes(s.number)}
+            disabled={all}
+            onPick={
+              canPick(s)
+                ? (on) => setPicked((p) => (on ? [...p, s.number] : p.filter((n) => n !== s.number)).sort((a, b) => a - b))
+                : undefined
+            }
+          />
+        ))}
+      </ul>
+
+      {pickable.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start", marginTop: 14, maxWidth: 420 }}>
+          <input
+            type="text"
+            className="rq-input"
+            aria-label="A note for the owner (optional)"
+            placeholder="Add a note (optional)"
+            maxLength={500}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <button type="button" className="rq-button" disabled={create.isPending || count === 0} onClick={ask}>
+            <Ticket size={18} strokeWidth={2} aria-hidden />
+            {all ? "Ask for every season" : count === 0 ? "Choose seasons to ask for" : count === 1 ? "Ask for 1 season" : `Ask for ${count} seasons`}
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -198,26 +331,7 @@ export default function TitlePage({ kind }: { kind: Kind }) {
         </p>
       )}
 
-      {t.kind === "show" && t.seasons.length > 0 && (
-        <section aria-label="Seasons" style={{ position: "relative" }}>
-          <h2 style={sectionHeading}>Seasons</h2>
-          <ul
-            style={{
-              listStyle: "none",
-              margin: 0,
-              padding: 0,
-              maxWidth: 680,
-              background: "var(--color-bg-surface)",
-              border: "1px solid var(--color-border-subtle)",
-              borderRadius: 12,
-            }}
-          >
-            {t.seasons.map((s) => (
-              <SeasonRow key={s.number} season={s} />
-            ))}
-          </ul>
-        </section>
-      )}
+      {t.kind === "show" && t.seasons.length > 0 && <Seasons title={t} />}
 
       {t.cast.length > 0 && (
         <section aria-label="Cast" style={{ position: "relative" }}>

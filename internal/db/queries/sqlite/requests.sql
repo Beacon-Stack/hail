@@ -1,6 +1,6 @@
 -- name: CreateRequest :one
-INSERT INTO requests (id, user_id, kind, tmdb_id, title, year, poster_path, note, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO requests (id, user_id, kind, tmdb_id, title, year, poster_path, note, all_seasons, seasons, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetRequest :one
@@ -47,3 +47,8 @@ WHERE id = sqlc.arg(id) AND status = sqlc.arg(from_status);
 -- name: MarkRequestAvailable :execrows
 UPDATE requests SET status = 'available', available_at = ?
 WHERE id = ? AND status = 'processing';
+
+-- name: WidenRequest :execrows
+-- Adds seasons to a request nobody has decided on yet.
+UPDATE requests SET all_seasons = ?, seasons = ?
+WHERE id = ? AND status = 'pending';

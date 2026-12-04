@@ -42,6 +42,8 @@ type Querier interface {
 	UpdateUserAccess(ctx context.Context, arg UpdateUserAccessParams) (User, error)
 	// Refreshes what Plex says about a person when they sign in.
 	UpdateUserSeen(ctx context.Context, arg UpdateUserSeenParams) (User, error)
+	// Adds seasons to a request nobody has decided on yet.
+	WidenRequest(ctx context.Context, arg WidenRequestParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -85,6 +85,8 @@ type testEnv struct {
 	plex *plexidtest.Server
 	// prism is the stand-in Prism behind movie lookups.
 	prism *catalogtest.App
+	// pilot is the stand-in Pilot behind show lookups.
+	pilot *catalogtest.App
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -102,7 +104,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		catalogtest.Title{TMDBID: 949, Title: "Heat", Year: 1995},
 		catalogtest.Title{TMDBID: 348, Title: "Alien", Year: 1979},
 	)
-	pilot := catalogtest.Pilot(t, catalogtest.Title{TMDBID: 95396, Title: "Severance", Year: 2022, Seasons: map[int]int{1: 9}})
+	pilot := catalogtest.Pilot(t, catalogtest.Title{TMDBID: 95396, Title: "Severance", Year: 2022, Seasons: map[int]int{1: 9, 2: 10}})
 	prism.Have(catalogtest.InLibrary{TMDBID: 438631, Status: "downloaded"})
 	cat := catalog.New(catalogtest.Locator(prism, pilot), nil, logger)
 	database := testutil.DB(t)
@@ -124,7 +126,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &testEnv{t: t, srv: srv, plex: plex, prism: prism}
+	return &testEnv{t: t, srv: srv, plex: plex, prism: prism, pilot: pilot}
 }
 
 // browser is one person's browser: it keeps cookies.
@@ -556,6 +558,29 @@ func TestRequests_ThroughTheRouter(t *testing.T) {
 	}
 	if code, _ := olive.do("POST", "/api/v1/requests/nope/decline", `{}`); code != http.StatusNotFound {
 		t.Errorf("declining nothing = %d; want 404", code)
+	}
+
+	// A show: seasons are chosen, and Pilot gets them only on approval.
+	code, body = sam.do("POST", "/api/v1/requests", `{"kind":"show","tmdb_id":95396}`)
+	if code != http.StatusConflict || !strings.Contains(body, "Choose at least one season") {
+		t.Errorf("a show with no seasons chosen = %d %s", code, body)
+	}
+	code, body = sam.do("POST", "/api/v1/requests", `{"kind":"show","tmdb_id":95396,"seasons":[2]}`)
+	if code != 200 || !strings.Contains(body, `"seasons":[2]`) || !strings.Contains(body, `"status":"pending"`) {
+		t.Fatalf("asking for a season = %d %s", code, body)
+	}
+	showID := between(body, `"id":"`, `","kind"`)
+	if _, view := bo.do("GET", "/api/v1/shows/95396", ""); !strings.Contains(view, `"request":"pending"`) || !strings.Contains(view, `"request_seasons":[2]`) || !strings.Contains(view, `"requestable":true`) {
+		t.Errorf("Bo's view of the show = %s", view)
+	}
+	if e.pilot.Holds(95396) {
+		t.Fatal("the show reached Pilot before approval")
+	}
+	if code, body := olive.do("POST", "/api/v1/requests/"+showID+"/approve", ""); code != 200 || !strings.Contains(body, `"status":"processing"`) {
+		t.Fatalf("approving the show = %d %s", code, body)
+	}
+	if got, _ := e.pilot.Show(95396); !got.Monitored[2] || got.Monitored[1] {
+		t.Errorf("Pilot monitors %v; want season 2 only", got.Monitored)
 	}
 
 	// The admin's own request needs no approval.

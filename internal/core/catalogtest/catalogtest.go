@@ -32,6 +32,9 @@ type Title struct {
 	Year   int
 	// Seasons maps season number to episode count (shows).
 	Seasons map[int]int
+	// Unaired maps season number to how many of its last episodes have
+	// not aired yet.
+	Unaired map[int]int
 }
 
 // InLibrary is a title the app has.
@@ -39,8 +42,12 @@ type InLibrary struct {
 	TMDBID int
 	// Movies: Prism's status, "downloaded" when it has the file.
 	Status string
-	// Shows: files on disk per season.
+	// Shows: files on disk per season (its first episodes).
 	Files map[int]int
+	// Shows: seasons Pilot is monitoring.
+	Monitored map[int]bool
+	// Shows: the series itself is switched off.
+	Unmonitored bool
 }
 
 // App is a fake Prism or Pilot.
@@ -101,6 +108,33 @@ func (a *App) FailAdd(message string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.failAdd = message
+}
+
+// Import gives a library show files for the first n episodes of a
+// season, as when Pilot imports them.
+func (a *App) Import(tmdbID, season, n int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.library {
+		if a.library[i].TMDBID == tmdbID {
+			if a.library[i].Files == nil {
+				a.library[i].Files = map[int]int{}
+			}
+			a.library[i].Files[season] = n
+		}
+	}
+}
+
+// Show returns a copy of what the library holds of a show.
+func (a *App) Show(tmdbID int) (InLibrary, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, l := range a.library {
+		if l.TMDBID == tmdbID {
+			return l, true
+		}
+	}
+	return InLibrary{}, false
 }
 
 // Download marks a library movie as downloaded, as when Prism imports it.
@@ -205,8 +239,107 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		write(map[string]any{"results": results, "page": 1, "total_pages": 1})
 
-	case path == "/api/v1/libraries" && a.kind == catalog.Movie:
+	case path == "/api/v1/libraries":
 		write(a.libraries)
+
+	case path == "/api/v1/series" && r.Method == http.MethodPost:
+		var in struct {
+			TMDBID      int    `json:"tmdb_id"`
+			LibraryID   string `json:"library_id"`
+			ProfileID   string `json:"quality_profile_id"`
+			MonitorType string `json:"monitor_type"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if a.failAdd != "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			write(map[string]any{"status": 500, "detail": a.failAdd})
+			return
+		}
+		for _, l := range a.library {
+			if l.TMDBID == in.TMDBID {
+				w.WriteHeader(http.StatusConflict)
+				write(map[string]any{"status": 409, "detail": "series already in library"})
+				return
+			}
+		}
+		if in.LibraryID == "" || in.ProfileID == "" || find(in.TMDBID) == nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			write(map[string]any{"status": 422, "detail": "bad series"})
+			return
+		}
+		monitored := map[int]bool{}
+		if in.MonitorType == "all" {
+			for n := range find(in.TMDBID).Seasons {
+				monitored[n] = true
+			}
+		}
+		a.library = append(a.library, InLibrary{TMDBID: in.TMDBID, Files: map[int]int{}, Monitored: monitored})
+		w.WriteHeader(http.StatusCreated)
+		write(map[string]any{"id": libraryID(in.TMDBID), "tmdb_id": in.TMDBID})
+
+	case strings.HasPrefix(path, "/api/v1/seasons/") && r.Method == http.MethodPut:
+		// Season ids are "season-<tmdb>-<number>".
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v1/seasons/season-"), "-")
+		var in struct {
+			Monitored bool `json:"monitored"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if len(parts) == 2 {
+			tmdbID, _ := strconv.Atoi(parts[0])
+			n, _ := strconv.Atoi(parts[1])
+			for i := range a.library {
+				if a.library[i].TMDBID == tmdbID {
+					if a.library[i].Monitored == nil {
+						a.library[i].Monitored = map[int]bool{}
+					}
+					a.library[i].Monitored[n] = in.Monitored
+				}
+			}
+		}
+		write(map[string]any{"monitored": in.Monitored})
+
+	case strings.HasPrefix(path, "/api/v1/series/lib-") && !strings.HasSuffix(path, "/seasons"):
+		rest := strings.TrimPrefix(path, "/api/v1/series/lib-")
+		idText, tail, _ := strings.Cut(rest, "/")
+		id, _ := strconv.Atoi(idText)
+		var entry *InLibrary
+		for i := range a.library {
+			if a.library[i].TMDBID == id {
+				entry = &a.library[i]
+			}
+		}
+		t := find(id)
+		if entry == nil || t == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		switch {
+		case tail == "search-missing" && r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusAccepted)
+			write(map[string]any{"queued": 1})
+		case strings.HasPrefix(tail, "seasons/") && strings.HasSuffix(tail, "/episodes"):
+			n, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(tail, "seasons/"), "/episodes"))
+			episodes := []map[string]any{}
+			for ep := 1; ep <= t.Seasons[n]; ep++ {
+				air := "2020-01-01"
+				if ep > t.Seasons[n]-t.Unaired[n] {
+					air = "2999-01-01"
+				}
+				episodes = append(episodes, map[string]any{"season_number": n, "episode_number": ep, "air_date": air, "has_file": ep <= entry.Files[n]})
+			}
+			write(episodes)
+		case tail == "" && r.Method == http.MethodPut:
+			var in struct {
+				Monitored bool `json:"monitored"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			entry.Unmonitored = !in.Monitored
+			write(map[string]any{"id": libraryID(id)})
+		case tail == "":
+			write(map[string]any{"id": libraryID(id), "title": t.Title, "monitored": !entry.Unmonitored, "library_id": "library-1", "quality_profile_id": "profile-any", "series_type": "standard"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
 
 	case path == "/api/v1/movies" && r.Method == http.MethodPost:
 		var in struct {
@@ -301,7 +434,10 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 			seasons := []map[string]any{}
 			if t := find(l.TMDBID); t != nil {
 				for n, count := range t.Seasons {
-					seasons = append(seasons, map[string]any{"season_number": n, "episode_count": count, "episode_file_count": l.Files[n]})
+					seasons = append(seasons, map[string]any{
+						"id": "season-" + strconv.Itoa(l.TMDBID) + "-" + strconv.Itoa(n), "season_number": n,
+						"monitored": l.Monitored[n], "episode_count": count, "episode_file_count": l.Files[n],
+					})
 				}
 			}
 			write(seasons)

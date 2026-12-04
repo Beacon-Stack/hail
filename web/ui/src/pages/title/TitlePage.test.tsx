@@ -19,8 +19,9 @@ const severance: TitleDetail = {
   network: "Apple TV",
   status: "continuing",
   seasons: [
-    { number: 1, episodes: 9, air_date: "2022-02-17", availability: "available" },
-    { number: 2, episodes: 10, air_date: "2025-01-16", availability: "none" },
+    { number: 1, episodes: 9, air_date: "2022-02-17", availability: "available", requestable: false },
+    { number: 2, episodes: 10, air_date: "2025-01-16", availability: "none", requestable: true },
+    { number: 3, episodes: 10, availability: "none", requestable: true },
   ],
 };
 
@@ -74,15 +75,16 @@ describe("TitlePage", () => {
     const asked = show("/show/95396", severance);
     expect(await screen.findByRole("heading", { name: "Severance" })).toBeInTheDocument();
     expect(asked).toEqual(["/api/v1/shows/95396"]);
-    expect(screen.getByText("Show · 2022 · 2 seasons · Apple TV · Still running · 8.4 / 10")).toBeInTheDocument();
+    expect(screen.getByText("Show · 2022 · 3 seasons · Apple TV · Still running · 8.4 / 10")).toBeInTheDocument();
     expect(screen.getByText("Some episodes are available")).toBeInTheDocument();
 
     const seasons = within(screen.getByRole("region", { name: "Seasons" })).getAllByRole("listitem");
-    expect(seasons).toHaveLength(2);
-    expect(seasons[0]).toHaveTextContent("Season 1");
-    expect(seasons[0]).toHaveTextContent("9 episodes · 2022");
-    expect(within(seasons[0]!).getByText("Available")).toBeInTheDocument();
-    expect(within(seasons[1]!).getByText("Not in the library")).toBeInTheDocument();
+    expect(seasons).toHaveLength(4);
+    expect(seasons[0]).toHaveTextContent("Every season");
+    expect(seasons[1]).toHaveTextContent("Season 1");
+    expect(seasons[1]).toHaveTextContent("9 episodes · 2022");
+    expect(within(seasons[1]!).getByText("Available")).toBeInTheDocument();
+    expect(within(seasons[2]!).getByText("Not in the library")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Cast" })).getByText("Mark Scout")).toBeInTheDocument();
   });
 
@@ -118,16 +120,48 @@ describe("TitlePage", () => {
     expect(screen.queryByRole("button", { name: /Ask/ })).toBeNull();
   });
 
-  it("has no ask button for a show or for a movie we have", async () => {
-    show("/show/95396", { ...severance, availability: "none" });
-    expect(await screen.findByText(/Asking for shows is not built yet/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Ask/ })).toBeNull();
-    vi.unstubAllGlobals();
-    document.body.innerHTML = "";
-
+  it("has no ask button for a movie we have", async () => {
     show("/movie/949", { ...heat, availability: "available" });
     expect(await screen.findByText("Available to watch")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Ask/ })).toBeNull();
+  });
+
+  it("asks for the seasons ticked, and only offers ones not here", async () => {
+    show("/show/95396", severance);
+    const user = userEvent.setup();
+    const seasons = within(await screen.findByRole("region", { name: "Seasons" }));
+    expect(seasons.queryByRole("checkbox", { name: /Season 1/ })).toBeNull();
+    const button = seasons.getByRole("button", { name: "Choose seasons to ask for" });
+    expect(button).toBeDisabled();
+    await user.click(seasons.getByRole("checkbox", { name: /Season 3/ }));
+    await user.click(seasons.getByRole("checkbox", { name: /Season 2/ }));
+    await user.click(seasons.getByRole("button", { name: "Ask for 2 seasons" }));
+    await vi.waitFor(() => expect(posted).toEqual([{ kind: "show", tmdb_id: 95396, seasons: [2, 3] }]));
+  });
+
+  it("asks for every season with one tick", async () => {
+    show("/show/95396", severance);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: /Every season/ }));
+    expect(screen.getByRole("checkbox", { name: /Season 2/ })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Ask for every season" }));
+    await vi.waitFor(() => expect(posted).toEqual([{ kind: "show", tmdb_id: 95396, all_seasons: true }]));
+  });
+
+  it("marks the seasons already asked for and leaves the rest to ask", async () => {
+    show("/show/95396", { ...severance, request: "pending", request_mine: true, request_seasons: [2] });
+    const seasons = within(await screen.findByRole("region", { name: "Seasons" }));
+    expect(seasons.getByText("You asked")).toBeInTheDocument();
+    expect(seasons.queryByRole("checkbox", { name: /Season 2/ })).toBeNull();
+    expect(seasons.getByRole("checkbox", { name: /Season 3/ })).toBeInTheDocument();
+  });
+
+  it("offers nothing to ask for when every season is here or on its way", async () => {
+    show("/show/95396", { ...severance, seasons: severance.seasons.map((s) => ({ ...s, requestable: false })) });
+    const seasons = within(await screen.findByRole("region", { name: "Seasons" }));
+    expect(seasons.queryByRole("checkbox")).toBeNull();
+    expect(seasons.queryByRole("button")).toBeNull();
+    expect(seasons.getAllByText("Being looked for")).toHaveLength(2);
   });
 
   it("says so for a title that does not exist", async () => {

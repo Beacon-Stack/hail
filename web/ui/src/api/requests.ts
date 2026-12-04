@@ -13,6 +13,10 @@ export interface Request {
   poster_path?: string;
   status: RequestStatus;
   note?: string;
+  /** Shows: every season, including ones announced later. */
+  all_seasons?: boolean;
+  /** Shows: the seasons asked for, when not all. */
+  seasons?: number[];
   decline_reason?: string;
   /** Why handing it to Prism failed. Admins only. */
   error?: string;
@@ -46,7 +50,7 @@ function useRefresh() {
 export function useCreateRequest() {
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: (body: { kind: Kind; tmdb_id: number; note?: string }) =>
+    mutationFn: (body: { kind: Kind; tmdb_id: number; note?: string; all_seasons?: boolean; seasons?: number[] }) =>
       apiFetch<{ request: Request; joined: boolean }>("/requests", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: refresh,
   });
@@ -72,3 +76,13 @@ export const statusWords: Record<RequestStatus, string> = {
   declined: "Declined",
   failed: "Could not be added",
 };
+
+/** What of a show was asked for, in words; empty for a movie. */
+export function seasonWords(r: { kind: Kind; all_seasons?: boolean; seasons?: number[] }): string {
+  if (r.kind !== "show") return "";
+  if (r.all_seasons) return "All seasons";
+  const s = r.seasons ?? [];
+  if (s.length === 0) return "";
+  if (s.length === 1) return `Season ${s[0]}`;
+  return `Seasons ${s.slice(0, -1).join(", ")} and ${s[s.length - 1]}`;
+}

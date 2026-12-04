@@ -4,8 +4,8 @@ Requests is where the people who watch a Beacon library ask for movies and
 shows. It is the only Beacon app meant for people who are not its owner,
 and the one most likely to be reachable from the internet. Registered with
 Pulse as type `request-manager`. Port 8686. The plan is
-`../plans/requests-app.md`; sign-in, search and movie requests are built;
-show requests and notifications are not.
+`../plans/requests-app.md`; sign-in, search, movie and show requests are built;
+notifications are not.
 
 "Requests" is a working name. It lives in one constant,
 `internal/version/version.go`, plus the module path, the `REQUESTS_` env
@@ -43,7 +43,7 @@ internal/core/plexidtest/ a stand-in plex.tv for tests
 internal/core/users/      who is let in and as what; sessions
 internal/core/catalog/    search, lists and title pages, asked of Prism and Pilot
 internal/core/catalogtest/ stand-ins for Prism and Pilot in tests
-internal/core/requests/   asking, deciding, handing to Prism, tracking
+internal/core/requests/   asking, deciding, handing to Prism or Pilot, tracking
 web/ui/                   React + Vite; phone first, no sidebar
 ```
 
@@ -124,6 +124,15 @@ by hand with a second Plex account.
 - A requester sees their own and joined requests only, never the reason
   Prism refused (it can name folders), and learns of someone else's
   request only that the title has been asked for.
+- A show request names seasons or all of them. Seasons can be added
+  only while it is pending (`WidenRequest ... WHERE status = 'pending'`);
+  after approval, more seasons need a new request and a new approval
+  (`TestShow_ASecondPersonAddsSeasonsWhileItWaits`).
+- A season is requestable when Pilot lacks the show, or has the season
+  unmonitored and incomplete. Specials (season 0) never are.
+- A show is ready when every aired episode of the seasons asked for has
+  a file; unaired episodes do not hold it open, and no files at all is
+  not ready (`TestShowReady`).
 - The first search runs in the background and its failure does not fail
   the request: the movie is monitored, so Prism keeps looking.
 - `Track` changes nothing when Prism cannot be read. Unreadable is not

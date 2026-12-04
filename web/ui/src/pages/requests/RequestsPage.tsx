@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { tmdbImage, titlePath } from "@/api/catalog";
-import { statusWords, useDecide, useRequests, type Request, type RequestStatus } from "@/api/requests";
+import { seasonWords, statusWords, useDecide, useRequests, type Request, type RequestStatus } from "@/api/requests";
 import { lastSeen } from "@/pages/people/PeoplePage";
 import { useMe } from "@/lib/me";
 
@@ -90,6 +90,7 @@ function Row({ request: r, isAdmin, first }: { request: Request; isAdmin: boolea
           {r.title}
         </Link>
         {r.year ? <span style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>{r.year}</span> : null}
+        {seasonWords(r) && <span style={{ fontSize: 13, fontWeight: 600, color: "var(--color-text-secondary)" }}>{seasonWords(r)}</span>}
         <StatusTag status={r.status} />
       </div>
 
@@ -198,7 +199,7 @@ export default function RequestsPage() {
         <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: "-0.01em" }}>Requests</h1>
         <p style={{ margin: "6px 0 0", maxWidth: 560, fontSize: 14, lineHeight: 1.55, color: "var(--color-text-secondary)" }}>
           {isAdmin
-            ? "Everything people have asked for. Approving a movie adds it to Prism and starts looking for it."
+            ? "Everything people have asked for. Approving adds the title to Prism or Pilot and starts looking for it."
             : "What you have asked for, and where each one stands."}
         </p>
       </div>
@@ -213,7 +214,7 @@ export default function RequestsPage() {
         <p style={{ margin: 0, fontSize: 15, lineHeight: 1.6, color: "var(--color-text-secondary)" }}>
           {isAdmin ? "Nobody has asked for anything yet." : "You have not asked for anything yet."}{" "}
           <Link to="/" style={{ color: "var(--color-accent)" }}>
-            Search for a movie
+            Search for something
           </Link>{" "}
           to ask for it.
         </p>

@@ -1,6 +1,6 @@
 // Package requests is what people have asked for: asking, the admin's
-// decision, handing an approved title to Prism, and noticing when it is
-// ready to watch.
+// decision, handing an approved title to Prism or Pilot, and noticing
+// when it is ready to watch.
 package requests
 
 import (
@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,8 +42,10 @@ type RefusedError struct{ Reason string }
 
 func (e RefusedError) Error() string { return e.Reason }
 
-// Catalog is what this package needs of Prism.
+// Catalog is what this package needs of Prism and Pilot.
 type Catalog interface {
+	AddShow(ctx context.Context, tmdbID int, all bool, seasons []int) (string, error)
+	ShowReady(ctx context.Context, pilotID string, all bool, seasons []int, now time.Time) (bool, error)
 	Title(ctx context.Context, kind catalog.Kind, tmdbID int) (catalog.Detail, error)
 	AddMovie(ctx context.Context, tmdbID int) (string, error)
 	SearchMovie(ctx context.Context, prismID string) error
@@ -58,6 +62,9 @@ type Request struct {
 	PosterPath string
 	Status     string
 	Note       string
+	// AllSeasons and Seasons say what of a show was asked for.
+	AllSeasons bool
+	Seasons    []int
 	// DeclineReason is shown to the people who asked.
 	DeclineReason string
 	// Error is why handing it over failed; for admins only.
@@ -81,8 +88,104 @@ func parseStamp(v *string) time.Time {
 	return t
 }
 
+// Want is what of a show is asked for: all of it, including seasons
+// announced later, or the seasons listed. Movies ignore it.
+type Want struct {
+	All     bool
+	Seasons []int
+}
+
+func joinSeasons(seasons []int) string {
+	parts := make([]string, len(seasons))
+	for i, n := range seasons {
+		parts[i] = strconv.Itoa(n)
+	}
+	return strings.Join(parts, ",")
+}
+
+func splitSeasons(text string) []int {
+	if text == "" {
+		return nil
+	}
+	var out []int
+	for _, part := range strings.Split(text, ",") {
+		if n, err := strconv.Atoi(part); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// union merges two season lists, sorted, each number once.
+func union(a, b []int) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, n := range append(append([]int{}, a...), b...) {
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
+// covers reports whether what was already asked for includes want.
+func covers(row dbgen.Request, want Want) bool {
+	if row.AllSeasons == 1 {
+		return true
+	}
+	if want.All {
+		return false
+	}
+	have := map[int]bool{}
+	for _, n := range splitSeasons(row.Seasons) {
+		have[n] = true
+	}
+	for _, n := range want.Seasons {
+		if !have[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// checkSeasons settles what of a show is being asked for, against what
+// Pilot has. Specials cannot be asked for.
+func checkSeasons(detail catalog.Detail, want Want) (Want, error) {
+	regular := map[int]catalog.Season{}
+	anyOpen := false
+	for _, sn := range detail.Seasons {
+		if sn.Number > 0 {
+			regular[sn.Number] = sn
+			anyOpen = anyOpen || sn.Requestable
+		}
+	}
+	if want.All {
+		if detail.Availability != catalog.NotInLibrary && !anyOpen {
+			return Want{}, RefusedError{"Every season of " + detail.Title + " is already in the library or on its way."}
+		}
+		return Want{All: true}, nil
+	}
+	seasons := union(want.Seasons, nil)
+	if len(seasons) == 0 {
+		return Want{}, RefusedError{"Choose at least one season."}
+	}
+	for _, n := range seasons {
+		sn, ok := regular[n]
+		if !ok {
+			return Want{}, RefusedError{fmt.Sprintf("%s has no season %d.", detail.Title, n)}
+		}
+		if !sn.Requestable {
+			return Want{}, RefusedError{fmt.Sprintf("Season %d of %s is already in the library or on its way.", n, detail.Title)}
+		}
+	}
+	return Want{Seasons: seasons}, nil
+}
+
 func fromRow(r dbgen.Request) Request {
 	return Request{
+		AllSeasons: r.AllSeasons == 1, Seasons: splitSeasons(r.Seasons),
 		ID: r.ID, Kind: catalog.Kind(r.Kind), TMDBID: int(r.TmdbID), Title: r.Title, Year: int(r.Year),
 		PosterPath: r.PosterPath, Status: r.Status, Note: r.Note, DeclineReason: r.DeclineReason, Error: r.Error,
 		UserID: r.UserID, CreatedAt: parseStamp(&r.CreatedAt), DecidedAt: parseStamp(r.DecidedAt), AvailableAt: parseStamp(r.AvailableAt),
@@ -120,44 +223,78 @@ func (s *Service) get(ctx context.Context, id string) (dbgen.Request, error) {
 	return row, nil
 }
 
-// Create asks for a title on behalf of user. When someone has already
-// asked for it, user joins that request and joined is true.
+// Create asks for a title on behalf of user; want says which seasons of
+// a show. When someone has already asked for it, user joins that request
+// and joined is true; seasons they add widen it while it is undecided.
 //
 // A requester's request waits for an admin. An admin's own is approved
 // as it is made.
-func (s *Service) Create(ctx context.Context, user users.User, kind catalog.Kind, tmdbID int, note string) (req Request, joined bool, err error) {
-	if kind != catalog.Movie {
-		return Request{}, false, RefusedError{"Only movies can be asked for so far."}
+func (s *Service) Create(ctx context.Context, user users.User, kind catalog.Kind, tmdbID int, note string, want Want) (req Request, joined bool, err error) {
+	if kind != catalog.Movie && kind != catalog.Show {
+		return Request{}, false, RefusedError{"Only movies and shows can be asked for."}
 	}
 	note = strings.TrimSpace(note)
 	if len(note) > maxNote {
 		return Request{}, false, RefusedError{fmt.Sprintf("Keep the note under %d characters.", maxNote)}
 	}
 
-	// The title's name and state come from Prism, never from the caller.
+	// The title's name and state come from Prism or Pilot, never from
+	// the caller.
 	detail, err := s.catalog.Title(ctx, kind, tmdbID)
 	if err != nil {
 		return Request{}, false, err
 	}
-	switch detail.Availability {
-	case catalog.Available:
-		return Request{}, false, RefusedError{detail.Title + " is already in the library."}
-	case catalog.Added, catalog.Partial:
-		return Request{}, false, RefusedError{detail.Title + " has already been added and is on its way."}
-	case catalog.NotInLibrary:
-		// Nothing of it here: it can be asked for.
+	if kind == catalog.Show {
+		if want, err = checkSeasons(detail, want); err != nil {
+			return Request{}, false, err
+		}
+	} else {
+		want = Want{}
+		switch detail.Availability {
+		case catalog.Available:
+			return Request{}, false, RefusedError{detail.Title + " is already in the library."}
+		case catalog.Added, catalog.Partial:
+			return Request{}, false, RefusedError{detail.Title + " has already been added and is on its way."}
+		case catalog.NotInLibrary:
+			// Nothing of it here: it can be asked for.
+		}
+	}
+	all := int64(0)
+	if want.All {
+		all = 1
 	}
 
 	now := stamp(s.now())
 	row, err := s.q.CreateRequest(ctx, dbgen.CreateRequestParams{
 		ID: uuid.NewString(), UserID: user.ID, Kind: string(kind), TmdbID: int64(tmdbID),
-		Title: detail.Title, Year: int64(detail.Year), PosterPath: detail.PosterPath, Note: note, CreatedAt: now,
+		Title: detail.Title, Year: int64(detail.Year), PosterPath: detail.PosterPath, Note: note,
+		AllSeasons: all, Seasons: joinSeasons(want.Seasons), CreatedAt: now,
 	})
 	if err != nil {
 		// The unique index refused it: a request for this title is open.
 		existing, findErr := s.q.GetOpenRequest(ctx, dbgen.GetOpenRequestParams{Kind: string(kind), TmdbID: int64(tmdbID)})
 		if findErr != nil {
 			return Request{}, false, fmt.Errorf("storing the request: %w", err)
+		}
+		if kind == catalog.Show && !covers(existing, want) {
+			// More of the show than was asked for before. An undecided
+			// request grows; a decided one was approved as it stood.
+			busy := RefusedError{"Other seasons of " + existing.Title + " have been asked for and are being dealt with. Ask for more once they are ready."}
+			if existing.Status != StatusPending {
+				return Request{}, false, busy
+			}
+			n, err := s.q.WidenRequest(ctx, dbgen.WidenRequestParams{
+				AllSeasons: all, Seasons: joinSeasons(union(splitSeasons(existing.Seasons), want.Seasons)), ID: existing.ID,
+			})
+			if err != nil {
+				return Request{}, false, fmt.Errorf("adding seasons to the request: %w", err)
+			}
+			if n == 0 {
+				return Request{}, false, busy
+			}
+			if existing, err = s.get(ctx, existing.ID); err != nil {
+				return Request{}, false, err
+			}
 		}
 		if existing.UserID == user.ID {
 			return fromRow(existing), false, nil
@@ -206,6 +343,7 @@ func (s *Service) List(ctx context.Context, viewer users.User) ([]Request, error
 		req := Request{
 			ID: r.ID, Kind: catalog.Kind(r.Kind), TMDBID: int(r.TmdbID), Title: r.Title, Year: int(r.Year),
 			PosterPath: r.PosterPath, Status: r.Status, Note: r.Note, DeclineReason: r.DeclineReason,
+			AllSeasons: r.AllSeasons == 1, Seasons: splitSeasons(r.Seasons),
 			UserID: r.UserID, UserName: r.UserName, DecidedBy: r.DecidedByName, Followers: int(r.Followers),
 			CreatedAt: parseStamp(&r.CreatedAt), DecidedAt: parseStamp(r.DecidedAt), AvailableAt: parseStamp(r.AvailableAt),
 		}
@@ -224,6 +362,9 @@ type Open struct {
 	Status string
 	// Mine is true when the viewer made or joined it.
 	Mine bool
+	// AllSeasons and Seasons say what of a show it covers.
+	AllSeasons bool
+	Seasons    []int
 }
 
 // OpenByTitle returns the requests in progress, keyed by kind and TMDB
@@ -243,7 +384,7 @@ func (s *Service) OpenByTitle(ctx context.Context, viewer users.User) (map[catal
 	}
 	out := map[catalog.Kind]map[int]Open{catalog.Movie: {}, catalog.Show: {}}
 	for _, r := range rows {
-		out[catalog.Kind(r.Kind)][int(r.TmdbID)] = Open{Status: r.Status, Mine: mine[r.ID]}
+		out[catalog.Kind(r.Kind)][int(r.TmdbID)] = Open{Status: r.Status, Mine: mine[r.ID], AllSeasons: r.AllSeasons == 1, Seasons: splitSeasons(r.Seasons)}
 	}
 	return out, nil
 }
@@ -269,18 +410,18 @@ func (s *Service) decide(ctx context.Context, id, from, to string, by users.User
 	return nil
 }
 
-// Approve hands a waiting request to Prism.
+// Approve hands a waiting request to Prism or Pilot.
 func (s *Service) Approve(ctx context.Context, admin users.User, id string) (Request, error) {
 	return s.fulfil(ctx, admin, id, StatusPending)
 }
 
-// Retry hands a failed request to Prism again.
+// Retry hands a failed request over again.
 func (s *Service) Retry(ctx context.Context, admin users.User, id string) (Request, error) {
 	return s.fulfil(ctx, admin, id, StatusFailed)
 }
 
-// fulfil adds the title to Prism and starts a search. The request ends
-// as processing, or as failed with the reason.
+// fulfil adds the title to Prism or Pilot and starts a search. The
+// request ends as processing, or as failed with the reason.
 func (s *Service) fulfil(ctx context.Context, admin users.User, id, from string) (Request, error) {
 	row, err := s.get(ctx, id)
 	if err != nil {
@@ -289,28 +430,38 @@ func (s *Service) fulfil(ctx context.Context, admin users.User, id, from string)
 	if row.Status != from {
 		return Request{}, RefusedError{"This request is " + row.Status + "; it cannot be " + map[string]string{StatusPending: "approved", StatusFailed: "retried"}[from] + "."}
 	}
+	kind := catalog.Kind(row.Kind)
 
-	prismID, addErr := s.catalog.AddMovie(ctx, int(row.TmdbID))
+	var targetID string
+	var addErr error
+	if kind == catalog.Show {
+		// Pilot searches in the background by itself.
+		targetID, addErr = s.catalog.AddShow(ctx, int(row.TmdbID), row.AllSeasons == 1, splitSeasons(row.Seasons))
+	} else {
+		targetID, addErr = s.catalog.AddMovie(ctx, int(row.TmdbID))
+	}
 	if addErr != nil {
-		s.logger.Warn("request could not be handed to Prism", "title", row.Title, "error", addErr)
-		if err := s.decide(ctx, id, from, StatusFailed, admin, "", failureText(addErr), ""); err != nil {
+		s.logger.Warn("request could not be handed over", "title", row.Title, "kind", row.Kind, "error", addErr)
+		if err := s.decide(ctx, id, from, StatusFailed, admin, "", failureText(kind, addErr), ""); err != nil {
 			return Request{}, err
 		}
 	} else {
-		if err := s.decide(ctx, id, from, StatusProcessing, admin, "", "", prismID); err != nil {
+		if err := s.decide(ctx, id, from, StatusProcessing, admin, "", "", targetID); err != nil {
 			return Request{}, err
 		}
 		s.logger.Info("request approved", "title", row.Title, "by", admin.Name)
-		// The search asks every indexer and can take minutes; the admin
-		// does not wait for it. If it finds nothing Prism keeps looking,
-		// since the movie is monitored.
-		s.searches.Add(1)
-		go func() {
-			defer s.searches.Done()
-			if err := s.catalog.SearchMovie(context.WithoutCancel(ctx), prismID); err != nil {
-				s.logger.Warn("first search for a requested movie failed; Prism will keep looking", "title", row.Title, "error", err)
-			}
-		}()
+		if kind == catalog.Movie {
+			// The search asks every indexer and can take minutes; the
+			// admin does not wait for it. If it finds nothing Prism keeps
+			// looking, since the movie is monitored.
+			s.searches.Add(1)
+			go func() {
+				defer s.searches.Done()
+				if err := s.catalog.SearchMovie(context.WithoutCancel(ctx), targetID); err != nil {
+					s.logger.Warn("first search for a requested movie failed; Prism will keep looking", "title", row.Title, "error", err)
+				}
+			}()
+		}
 	}
 	updated, err := s.get(ctx, id)
 	if err != nil {
@@ -320,19 +471,23 @@ func (s *Service) fulfil(ctx context.Context, admin users.User, id, from string)
 }
 
 // failureText is what an admin reads when handing over failed.
-func failureText(err error) string {
+func failureText(kind catalog.Kind, err error) string {
+	app := "Prism"
+	if kind == catalog.Show {
+		app = "Pilot"
+	}
 	var setup catalog.SetupError
 	if errors.As(err, &setup) {
 		return setup.Reason
 	}
-	var app *catalog.AppError
-	if errors.As(err, &app) {
-		if app.Detail != "" {
-			return "Prism refused: " + app.Detail
+	var appErr *catalog.AppError
+	if errors.As(err, &appErr) {
+		if appErr.Detail != "" {
+			return app + " refused: " + appErr.Detail
 		}
-		return fmt.Sprintf("Prism answered with an error (%d).", app.Status)
+		return fmt.Sprintf("%s answered with an error (%d).", app, appErr.Status)
 	}
-	return "Prism could not be reached. Check that it is running and registered with Pulse, then retry."
+	return app + " could not be reached. Check that it is running and registered with Pulse, then retry."
 }
 
 // Decline turns a waiting request down. The reason is shown to the
@@ -360,25 +515,42 @@ func (s *Service) Decline(ctx context.Context, admin users.User, id, reason stri
 	return fromRow(updated), nil
 }
 
-// Track marks requests whose movie has arrived. A library that cannot be
-// read changes nothing.
+// Track marks requests whose title has arrived. A library that cannot be
+// read changes nothing: unreadable is not "not here".
 func (s *Service) Track(ctx context.Context) error {
 	rows, err := s.q.ListProcessingRequests(ctx)
 	if err != nil {
 		return fmt.Errorf("listing requests in progress: %w", err)
 	}
-	if len(rows) == 0 {
-		return nil
-	}
-	movies, err := s.catalog.MoviesNow(ctx)
-	if err != nil {
-		return err
-	}
-	now := stamp(s.now())
+	var movies map[int]catalog.Availability
+	var firstErr error
 	for _, r := range rows {
-		if catalog.Kind(r.Kind) != catalog.Movie || movies[int(r.TmdbID)] != catalog.Available {
+		ready := false
+		if catalog.Kind(r.Kind) == catalog.Show {
+			ok, err := s.catalog.ShowReady(ctx, r.TargetID, r.AllSeasons == 1, splitSeasons(r.Seasons), s.now())
+			if err != nil {
+				// One show Pilot cannot answer for does not hold up the rest.
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			ready = ok
+		} else {
+			if movies == nil {
+				if movies, err = s.catalog.MoviesNow(ctx); err != nil {
+					if firstErr == nil {
+						firstErr = err
+					}
+					movies = map[int]catalog.Availability{}
+				}
+			}
+			ready = movies[int(r.TmdbID)] == catalog.Available
+		}
+		if !ready {
 			continue
 		}
+		now := stamp(s.now())
 		n, err := s.q.MarkRequestAvailable(ctx, dbgen.MarkRequestAvailableParams{AvailableAt: &now, ID: r.ID})
 		if err != nil {
 			return fmt.Errorf("marking a request available: %w", err)
@@ -387,7 +559,7 @@ func (s *Service) Track(ctx context.Context) error {
 			s.logger.Info("requested title is ready", "title", r.Title)
 		}
 	}
-	return nil
+	return firstErr
 }
 
 // Run tracks requests every interval until ctx ends.

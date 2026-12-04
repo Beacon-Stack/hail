@@ -109,6 +109,7 @@ type seasonBody struct {
 	Episodes     int    `json:"episodes"`
 	AirDate      string `json:"air_date,omitempty"`
 	Availability string `json:"availability" enum:"none,added,partial,available"`
+	Requestable  bool   `json:"requestable" doc:"Asking for this season would fetch something: it is not here and not already being fetched"`
 }
 
 // titleDetailBody repeats titleBody's fields instead of embedding it:
@@ -124,6 +125,8 @@ type titleDetailBody struct {
 	Availability   string       `json:"availability" enum:"none,added,partial,available"`
 	Request        string       `json:"request,omitempty" enum:"pending,processing,failed" doc:"Set when someone has asked for it and it is not here yet"`
 	RequestMine    bool         `json:"request_mine,omitempty" doc:"The caller is one of the people who asked"`
+	RequestAll     bool         `json:"request_all_seasons,omitempty" doc:"Shows: the request is for every season"`
+	RequestSeasons []int        `json:"request_seasons,omitempty" doc:"Shows: the seasons the request is for, when not all"`
 	BackdropPath   string       `json:"backdrop_path,omitempty" doc:"TMDB image path"`
 	Genres         []string     `json:"genres"`
 	Cast           []castBody   `json:"cast"`
@@ -207,12 +210,15 @@ func RegisterCatalogRoutes(api huma.API, svc *catalog.Service, reqs *requests.Se
 			if body.Genres == nil {
 				body.Genres = []string{}
 			}
-			body.Request, body.RequestMine = openRequests(ctx, reqs).mark(kind, d.TMDBID)
+			open := openRequests(ctx, reqs)
+			if body.Request, body.RequestMine = open.mark(kind, d.TMDBID); body.Request != "" {
+				body.RequestAll, body.RequestSeasons = open[kind][d.TMDBID].AllSeasons, open[kind][d.TMDBID].Seasons
+			}
 			for _, c := range d.Cast {
 				body.Cast = append(body.Cast, castBody(c))
 			}
 			for _, sn := range d.Seasons {
-				body.Seasons = append(body.Seasons, seasonBody{Number: sn.Number, Episodes: sn.Episodes, AirDate: sn.AirDate, Availability: string(sn.Availability)})
+				body.Seasons = append(body.Seasons, seasonBody{Number: sn.Number, Episodes: sn.Episodes, AirDate: sn.AirDate, Availability: string(sn.Availability), Requestable: sn.Requestable})
 			}
 			return &titleOutput{Body: body}, nil
 		}

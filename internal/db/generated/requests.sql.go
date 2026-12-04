@@ -26,9 +26,9 @@ func (q *Queries) AddFollower(ctx context.Context, arg AddFollowerParams) error 
 }
 
 const createRequest = `-- name: CreateRequest :one
-INSERT INTO requests (id, user_id, kind, tmdb_id, title, year, poster_path, note, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at
+INSERT INTO requests (id, user_id, kind, tmdb_id, title, year, poster_path, note, all_seasons, seasons, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at, all_seasons, seasons
 `
 
 type CreateRequestParams struct {
@@ -40,6 +40,8 @@ type CreateRequestParams struct {
 	Year       int64  `json:"year"`
 	PosterPath string `json:"posterPath"`
 	Note       string `json:"note"`
+	AllSeasons int64  `json:"allSeasons"`
+	Seasons    string `json:"seasons"`
 	CreatedAt  string `json:"createdAt"`
 }
 
@@ -53,6 +55,8 @@ func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) (R
 		arg.Year,
 		arg.PosterPath,
 		arg.Note,
+		arg.AllSeasons,
+		arg.Seasons,
 		arg.CreatedAt,
 	)
 	var i Request
@@ -73,6 +77,8 @@ func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) (R
 		&i.CreatedAt,
 		&i.DecidedAt,
 		&i.AvailableAt,
+		&i.AllSeasons,
+		&i.Seasons,
 	)
 	return i, err
 }
@@ -115,7 +121,7 @@ func (q *Queries) DecideRequest(ctx context.Context, arg DecideRequestParams) (i
 }
 
 const getOpenRequest = `-- name: GetOpenRequest :one
-SELECT id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at FROM requests
+SELECT id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at, all_seasons, seasons FROM requests
 WHERE kind = ? AND tmdb_id = ? AND status IN ('pending', 'processing', 'failed')
 `
 
@@ -145,12 +151,14 @@ func (q *Queries) GetOpenRequest(ctx context.Context, arg GetOpenRequestParams) 
 		&i.CreatedAt,
 		&i.DecidedAt,
 		&i.AvailableAt,
+		&i.AllSeasons,
+		&i.Seasons,
 	)
 	return i, err
 }
 
 const getRequest = `-- name: GetRequest :one
-SELECT id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at FROM requests WHERE id = ?
+SELECT id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at, all_seasons, seasons FROM requests WHERE id = ?
 `
 
 func (q *Queries) GetRequest(ctx context.Context, id string) (Request, error) {
@@ -173,12 +181,14 @@ func (q *Queries) GetRequest(ctx context.Context, id string) (Request, error) {
 		&i.CreatedAt,
 		&i.DecidedAt,
 		&i.AvailableAt,
+		&i.AllSeasons,
+		&i.Seasons,
 	)
 	return i, err
 }
 
 const listOpenRequests = `-- name: ListOpenRequests :many
-SELECT id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at FROM requests WHERE status IN ('pending', 'processing', 'failed')
+SELECT id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at, all_seasons, seasons FROM requests WHERE status IN ('pending', 'processing', 'failed')
 `
 
 func (q *Queries) ListOpenRequests(ctx context.Context) ([]Request, error) {
@@ -207,6 +217,8 @@ func (q *Queries) ListOpenRequests(ctx context.Context) ([]Request, error) {
 			&i.CreatedAt,
 			&i.DecidedAt,
 			&i.AvailableAt,
+			&i.AllSeasons,
+			&i.Seasons,
 		); err != nil {
 			return nil, err
 		}
@@ -222,7 +234,7 @@ func (q *Queries) ListOpenRequests(ctx context.Context) ([]Request, error) {
 }
 
 const listProcessingRequests = `-- name: ListProcessingRequests :many
-SELECT id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at FROM requests WHERE status = 'processing'
+SELECT id, user_id, kind, tmdb_id, title, year, poster_path, status, note, decline_reason, error, target_id, decided_by, created_at, decided_at, available_at, all_seasons, seasons FROM requests WHERE status = 'processing'
 `
 
 func (q *Queries) ListProcessingRequests(ctx context.Context) ([]Request, error) {
@@ -251,6 +263,8 @@ func (q *Queries) ListProcessingRequests(ctx context.Context) ([]Request, error)
 			&i.CreatedAt,
 			&i.DecidedAt,
 			&i.AvailableAt,
+			&i.AllSeasons,
+			&i.Seasons,
 		); err != nil {
 			return nil, err
 		}
@@ -296,7 +310,7 @@ func (q *Queries) ListRequestIDsForUser(ctx context.Context, userID string) ([]s
 }
 
 const listRequests = `-- name: ListRequests :many
-SELECT r.id, r.user_id, r.kind, r.tmdb_id, r.title, r.year, r.poster_path, r.status, r.note, r.decline_reason, r.error, r.target_id, r.decided_by, r.created_at, r.decided_at, r.available_at, u.name AS user_name, COALESCE(d.name, '') AS decided_by_name,
+SELECT r.id, r.user_id, r.kind, r.tmdb_id, r.title, r.year, r.poster_path, r.status, r.note, r.decline_reason, r.error, r.target_id, r.decided_by, r.created_at, r.decided_at, r.available_at, r.all_seasons, r.seasons, u.name AS user_name, COALESCE(d.name, '') AS decided_by_name,
        (SELECT COUNT(*) FROM request_followers f WHERE f.request_id = r.id) AS followers
 FROM requests r
 JOIN users u ON u.id = r.user_id
@@ -321,6 +335,8 @@ type ListRequestsRow struct {
 	CreatedAt     string  `json:"createdAt"`
 	DecidedAt     *string `json:"decidedAt"`
 	AvailableAt   *string `json:"availableAt"`
+	AllSeasons    int64   `json:"allSeasons"`
+	Seasons       string  `json:"seasons"`
 	UserName      string  `json:"userName"`
 	DecidedByName string  `json:"decidedByName"`
 	Followers     int64   `json:"followers"`
@@ -353,6 +369,8 @@ func (q *Queries) ListRequests(ctx context.Context) ([]ListRequestsRow, error) {
 			&i.CreatedAt,
 			&i.DecidedAt,
 			&i.AvailableAt,
+			&i.AllSeasons,
+			&i.Seasons,
 			&i.UserName,
 			&i.DecidedByName,
 			&i.Followers,
@@ -382,6 +400,26 @@ type MarkRequestAvailableParams struct {
 
 func (q *Queries) MarkRequestAvailable(ctx context.Context, arg MarkRequestAvailableParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markRequestAvailable, arg.AvailableAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const widenRequest = `-- name: WidenRequest :execrows
+UPDATE requests SET all_seasons = ?, seasons = ?
+WHERE id = ? AND status = 'pending'
+`
+
+type WidenRequestParams struct {
+	AllSeasons int64  `json:"allSeasons"`
+	Seasons    string `json:"seasons"`
+	ID         string `json:"id"`
+}
+
+// Adds seasons to a request nobody has decided on yet.
+func (q *Queries) WidenRequest(ctx context.Context, arg WidenRequestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, widenRequest, arg.AllSeasons, arg.Seasons, arg.ID)
 	if err != nil {
 		return 0, err
 	}

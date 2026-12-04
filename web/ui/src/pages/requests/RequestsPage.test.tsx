@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import RequestsPage, { askedBy } from "./RequestsPage";
-import type { Request } from "@/api/requests";
+import { seasonWords, type Request } from "@/api/requests";
 
 const base = { kind: "movie", followers: 0, mine: false, created_at: "2026-12-04T00:00:00Z" } as const;
 const heat: Request = { ...base, id: "r1", tmdb_id: 949, title: "Heat", year: 1995, status: "pending", requested_by: "Sam", note: "for Friday", followers: 2 };
@@ -87,7 +87,16 @@ describe("RequestsPage", () => {
   it("says so when there is nothing", async () => {
     setup("requester", []);
     expect(await screen.findByText(/You have not asked for anything yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Search for a movie" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Search for something" })).toHaveAttribute("href", "/");
+  });
+});
+
+describe("seasonWords", () => {
+  it("says what of a show was asked for", () => {
+    expect(seasonWords({ kind: "movie" })).toBe("");
+    expect(seasonWords({ kind: "show", all_seasons: true })).toBe("All seasons");
+    expect(seasonWords({ kind: "show", seasons: [2] })).toBe("Season 2");
+    expect(seasonWords({ kind: "show", seasons: [1, 2, 4] })).toBe("Seasons 1, 2 and 4");
   });
 });
 

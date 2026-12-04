@@ -57,24 +57,25 @@ func (s *Service) MoviesNow(ctx context.Context) (map[int]Availability, error) {
 	return out, nil
 }
 
-// movieDefaults picks where a requested movie goes and at what quality.
-// With one library in Prism there is nothing to choose: it is that
-// library and its default profile.
-func (s *Service) movieDefaults(ctx context.Context) (libraryID, profileID string, err error) {
+// defaults picks where a requested title goes and at what quality. With
+// one library in the app there is nothing to choose: it is that library
+// and its default profile.
+func (s *Service) defaults(ctx context.Context, kind Kind) (libraryID, profileID string, err error) {
+	app := appName(kind)
 	var libraries []struct {
 		ID               string `json:"id"`
 		Name             string `json:"name"`
 		DefaultProfileID string `json:"default_quality_profile_id"`
 	}
-	if err := s.get(ctx, Movie, "/api/v1/libraries", nil, &libraries); err != nil {
+	if err := s.get(ctx, kind, "/api/v1/libraries", nil, &libraries); err != nil {
 		return "", "", err
 	}
 	switch len(libraries) {
 	case 0:
-		return "", "", SetupError{"Prism has no library to put movies in. Add one in Prism, then retry."}
+		return "", "", SetupError{app + " has no library to put " + string(kind) + "s in. Add one in " + app + ", then retry."}
 	case 1:
 		if libraries[0].DefaultProfileID == "" {
-			return "", "", SetupError{fmt.Sprintf("Prism's library %q has no default quality profile. Set one in Prism, then retry.", libraries[0].Name)}
+			return "", "", SetupError{fmt.Sprintf("%s's library %q has no default quality profile. Set one in %s, then retry.", app, libraries[0].Name, app)}
 		}
 		return libraries[0].ID, libraries[0].DefaultProfileID, nil
 	default:
@@ -83,8 +84,16 @@ func (s *Service) movieDefaults(ctx context.Context) (libraryID, profileID strin
 			names = append(names, l.Name)
 		}
 		sort.Strings(names)
-		return "", "", SetupError{"Prism has several libraries (" + strings.Join(names, ", ") + ") and this app cannot yet be told which one requests go to."}
+		return "", "", SetupError{app + " has several libraries (" + strings.Join(names, ", ") + ") and this app cannot yet be told which one requests go to."}
 	}
+}
+
+// appName is the app that holds a kind, for messages to admins.
+func appName(kind Kind) string {
+	if kind == Show {
+		return "Pilot"
+	}
+	return "Prism"
 }
 
 // AddMovie makes sure Prism has the movie and is looking for it, and
@@ -98,7 +107,7 @@ func (s *Service) AddMovie(ctx context.Context, tmdbID int) (string, error) {
 		return state.ID, s.monitorMovie(ctx, state.ID)
 	}
 
-	libraryID, profileID, err := s.movieDefaults(ctx)
+	libraryID, profileID, err := s.defaults(ctx, Movie)
 	if err != nil {
 		return "", err
 	}

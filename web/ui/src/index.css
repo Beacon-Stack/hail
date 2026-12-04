@@ -325,3 +325,14 @@
 .rq-input::placeholder { color: var(--color-text-muted); }
 .rq-input:focus { outline: 2px solid var(--color-accent); outline-offset: 1px; border-color: transparent; }
 .rq-button.danger { color: var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); }
+
+/* A tickable row: the whole label is the target. */
+.rq-check {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 32px;
+}
+label.rq-check { cursor: pointer; }
+.rq-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--color-accent); }
