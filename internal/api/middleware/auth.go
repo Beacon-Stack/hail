@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/beacon-stack/requests/internal/core/users"
+	"github.com/beacon-stack/hail/internal/core/users"
 )
 
 // SessionCookieName is the browser session cookie.
-const SessionCookieName = "requests_session"
+const SessionCookieName = "hail_session"
 
 // flowCookieName holds the secret naming a sign-in in progress, so only
 // the browser that started a sign-in can finish it.
-const flowCookieName = "requests_signin"
+const flowCookieName = "hail_signin"
 
 // flowCookieTTL matches how long plex.tv keeps a sign-in open.
 const flowCookieTTL = 15 * time.Minute

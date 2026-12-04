@@ -21,8 +21,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/beacon-stack/requests/internal/core/plexid"
-	dbgen "github.com/beacon-stack/requests/internal/db/generated"
+	"github.com/beacon-stack/hail/internal/core/plexid"
+	dbgen "github.com/beacon-stack/hail/internal/db/generated"
 )
 
 // Roles.
@@ -135,7 +135,7 @@ func (s *Service) setting(ctx context.Context, key string) (string, error) {
 // the first time.
 func (s *Service) plex(ctx context.Context) (*plexid.Client, error) {
 	if _, err := s.q.SetSettingIfUnset(ctx, dbgen.SetSettingIfUnsetParams{
-		Key: keyClientID, Value: "beacon-requests-" + uuid.NewString(), UpdatedAt: stamp(s.now()),
+		Key: keyClientID, Value: "beacon-hail-" + uuid.NewString(), UpdatedAt: stamp(s.now()),
 	}); err != nil {
 		return nil, fmt.Errorf("saving the app's Plex identifier: %w", err)
 	}
@@ -403,7 +403,7 @@ func (s *Service) claim(ctx context.Context, account plexid.Account, servers []p
 			return refused("Your Plex account does not own a server called %q. It owns: %s.", want, serverNames(owned)), false, nil
 		}
 	} else if len(owned) > 1 {
-		return refused("Your Plex account owns several servers (%s). Set REQUESTS_PLEX_SERVER to the name of the one to use, restart the app, and sign in again.", serverNames(owned)), false, nil
+		return refused("Your Plex account owns several servers (%s). Set HAIL_PLEX_SERVER to the name of the one to use, restart the app, and sign in again.", serverNames(owned)), false, nil
 	}
 
 	now := stamp(s.now())

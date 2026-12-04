@@ -1,7 +1,7 @@
 // Settings → System → Logs page. Thin wrapper around the shared
 // LogViewer component (web-shared/LogViewer.tsx) — every Beacon
 // service's log UI uses the same component so look + feel stays
-// consistent across Pulse, Requests, Prism, Haul.
+// consistent across Pulse, Hail, Prism, Haul.
 
 import LogViewer from "@beacon-shared/LogViewer";
 
@@ -13,7 +13,7 @@ export default function LogsPage() {
           Logs
         </h1>
         <p style={{ fontSize: 13, color: "var(--color-text-secondary)", margin: "4px 0 0" }}>
-          Inspect Requests's recent log entries. Switch the source to{" "}
+          Inspect Hail's recent log entries. Switch the source to{" "}
           <strong>Docker stdout</strong> for full history (when{" "}
           <code style={{ fontSize: 12 }}>/var/run/docker.sock</code> is mounted).
           Bump the runtime level to <strong>debug</strong> while
@@ -22,7 +22,7 @@ export default function LogsPage() {
         </p>
       </div>
 
-      <LogViewer serviceName="Requests" />
+      <LogViewer serviceName="Hail" />
     </div>
   );
 }

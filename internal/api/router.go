@@ -1,4 +1,4 @@
-// Package api builds Requests's HTTP router.
+// Package api builds Hail's HTTP router.
 package api
 
 import (
@@ -13,15 +13,15 @@ import (
 
 	beaconlog "github.com/beacon-stack/pulse/pkg/log"
 
-	"github.com/beacon-stack/requests/internal/api/middleware"
-	v1 "github.com/beacon-stack/requests/internal/api/v1"
-	"github.com/beacon-stack/requests/internal/api/ws"
-	"github.com/beacon-stack/requests/internal/config"
-	"github.com/beacon-stack/requests/internal/core/catalog"
-	"github.com/beacon-stack/requests/internal/core/requests"
-	"github.com/beacon-stack/requests/internal/core/users"
-	"github.com/beacon-stack/requests/internal/pulse"
-	"github.com/beacon-stack/requests/internal/version"
+	"github.com/beacon-stack/hail/internal/api/middleware"
+	v1 "github.com/beacon-stack/hail/internal/api/v1"
+	"github.com/beacon-stack/hail/internal/api/ws"
+	"github.com/beacon-stack/hail/internal/config"
+	"github.com/beacon-stack/hail/internal/core/catalog"
+	"github.com/beacon-stack/hail/internal/core/requests"
+	"github.com/beacon-stack/hail/internal/core/users"
+	"github.com/beacon-stack/hail/internal/pulse"
+	"github.com/beacon-stack/hail/internal/version"
 )
 
 // RouterConfig holds everything the router needs.

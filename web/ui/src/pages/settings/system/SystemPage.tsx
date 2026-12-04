@@ -74,7 +74,7 @@ export function pulseSummary(p: PulseStatus): { tone: Tone; label: string; detai
       return {
         tone: "ok",
         label: "Connected",
-        detail: "Requests finds Prism and Pilot through Pulse.",
+        detail: "Hail finds Prism and Pilot through Pulse.",
       };
     case "connecting":
       return {
@@ -86,15 +86,15 @@ export function pulseSummary(p: PulseStatus): { tone: Tone; label: string; detai
       return {
         tone: "bad",
         label: "Not connected",
-        detail: "Pulse could not be reached, so other apps cannot find Requests. Check the Pulse address and API key, then restart Requests.",
+        detail: "Pulse could not be reached, so other apps cannot find Hail. Check the Pulse address and API key, then restart Hail.",
       };
     default:
       return {
         tone: "idle",
         label: "Not set up",
         detail: p.url
-          ? "A Pulse address is set but no API key. Set REQUESTS_PULSE_API_KEY and restart Requests."
-          : "Set REQUESTS_PULSE_URL and REQUESTS_PULSE_API_KEY so Requests can find Prism and Pilot.",
+          ? "A Pulse address is set but no API key. Set HAIL_PULSE_API_KEY and restart Hail."
+          : "Set HAIL_PULSE_URL and HAIL_PULSE_API_KEY so Hail can find Prism and Pilot.",
       };
   }
 }
@@ -104,7 +104,7 @@ export default function SystemPage() {
 
   return (
     <div style={{ maxWidth: 900 }}>
-      <PageHeader title="System" description="What Requests is running and what it is connected to." />
+      <PageHeader title="System" description="What Hail is running and what it is connected to." />
 
       {isLoading && <p style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>Loading…</p>}
       {error && (
@@ -134,10 +134,10 @@ export default function SystemPage() {
                       </Row>
                     )}
                     {data.pulse.advertise_url && (
-                      <Row label="Requests is reachable at">
+                      <Row label="Hail is reachable at">
                         <span style={mono}>{data.pulse.advertise_url}</span>
                         <p style={hint}>
-                          Other apps call Requests at this address. If it is wrong, set ADVERTISE_HOST to this
+                          Other apps call Hail at this address. If it is wrong, set ADVERTISE_HOST to this
                           machine's IP or DNS name.
                         </p>
                       </Row>

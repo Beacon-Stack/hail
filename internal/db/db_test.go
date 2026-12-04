@@ -8,12 +8,12 @@ import (
 
 	"github.com/pressly/goose/v3"
 
-	"github.com/beacon-stack/requests/internal/config"
+	"github.com/beacon-stack/hail/internal/config"
 )
 
 func openTestDB(t *testing.T) *DB {
 	t.Helper()
-	d, err := Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "requests.db")})
+	d, err := Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "hail.db")})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestMigrate_DownAndUp(t *testing.T) {
 // The database holds provider passwords, so only its owner may read it,
 // including a file left wide open by an earlier version.
 func TestOpen_RestrictsFileMode(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "requests.db")
+	path := filepath.Join(t.TempDir(), "hail.db")
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

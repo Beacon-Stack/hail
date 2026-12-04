@@ -11,7 +11,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/beacon-stack/requests/internal/config"
+	"github.com/beacon-stack/hail/internal/config"
 )
 
 // DB wraps the underlying sql.DB.
@@ -30,7 +30,7 @@ const pragmas = "?_pragma=busy_timeout(5000)" +
 // Open opens the SQLite database at the configured path.
 func Open(cfg config.DatabaseConfig) (*DB, error) {
 	if cfg.Path == "" {
-		return nil, fmt.Errorf("database path must not be empty (set REQUESTS_DATABASE_PATH)")
+		return nil, fmt.Errorf("database path must not be empty (set HAIL_DATABASE_PATH)")
 	}
 
 	sqlDB, err := sql.Open("sqlite", "file:"+cfg.Path+pragmas)

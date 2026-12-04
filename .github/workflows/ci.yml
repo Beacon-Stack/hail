@@ -106,16 +106,16 @@ jobs:
           VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo "dev")
           BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           CGO_ENABLED=0 go build \
-            -ldflags "-X github.com/beacon-stack/requests/internal/version.Version=${VERSION} \
-                      -X github.com/beacon-stack/requests/internal/version.BuildTime=${BUILD_TIME} \
+            -ldflags "-X github.com/beacon-stack/hail/internal/version.Version=${VERSION} \
+                      -X github.com/beacon-stack/hail/internal/version.BuildTime=${BUILD_TIME} \
                       -s -w" \
-            -o bin/requests ./cmd/requests
+            -o bin/hail ./cmd/hail
 
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
-          name: requests-linux-amd64
-          path: bin/requests
+          name: hail-linux-amd64
+          path: bin/hail
           retention-days: 7
 
   docker:

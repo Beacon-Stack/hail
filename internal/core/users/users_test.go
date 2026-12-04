@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beacon-stack/requests/internal/core/plexidtest"
-	"github.com/beacon-stack/requests/internal/testutil"
+	"github.com/beacon-stack/hail/internal/core/plexidtest"
+	"github.com/beacon-stack/hail/internal/testutil"
 )
 
 // The cast: Olive owns the Plex server "home". Sam has been given access
@@ -34,7 +34,7 @@ func newEnv(t *testing.T, opts Options) *env {
 	t.Helper()
 	e := &env{t: t, db: testutil.DB(t), plex: plexidtest.New(t), now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
 	opts.PlexURL = e.plex.URL
-	opts.Product = "Beacon Requests"
+	opts.Product = "Beacon Hail"
 	e.svc = New(e.db, opts, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	e.svc.now = func() time.Time { return e.now }
 
@@ -132,7 +132,7 @@ func TestFirstSignIn_NotBySomeoneWithoutAServer(t *testing.T) {
 func TestFirstSignIn_SeveralServersNeedAChoice(t *testing.T) {
 	e := newEnv(t, Options{})
 	res := e.signIn(miaToken, true)
-	if res.Status != StatusRefused || !strings.Contains(res.Message, "Server attic, Server cellar") || !strings.Contains(res.Message, "REQUESTS_PLEX_SERVER") {
+	if res.Status != StatusRefused || !strings.Contains(res.Message, "Server attic, Server cellar") || !strings.Contains(res.Message, "HAIL_PLEX_SERVER") {
 		t.Fatalf("Mia with two servers = %+v", res)
 	}
 	if e.claimed() {
@@ -255,7 +255,7 @@ func TestCheck_TheStagesOfASignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(authURL, "https://app.plex.tv/auth#?") || !strings.Contains(authURL, "code=code1001") || !strings.Contains(authURL, "clientID=beacon-requests-") {
+	if !strings.HasPrefix(authURL, "https://app.plex.tv/auth#?") || !strings.Contains(authURL, "code=code1001") || !strings.Contains(authURL, "clientID=beacon-hail-") {
 		t.Errorf("auth URL = %s", authURL)
 	}
 

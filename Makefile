@@ -1,9 +1,9 @@
 ## Requests Makefile
 
-MODULE  := github.com/beacon-stack/requests
-BINARY  := requests
+MODULE  := github.com/beacon-stack/hail
+BINARY  := hail
 BIN_DIR := ./bin
-CMD     := ./cmd/requests
+CMD     := ./cmd/hail
 
 VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 BUILD_TIME := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -11,12 +11,12 @@ LDFLAGS    := -ldflags "\
   -X $(MODULE)/internal/version.Version=$(VERSION) \
   -X $(MODULE)/internal/version.BuildTime=$(BUILD_TIME)"
 
-IMAGE ?= ghcr.io/beacon-stack/requests
+IMAGE ?= ghcr.io/beacon-stack/hail
 
 .PHONY: build run dev web test test/race test/frontend lint typecheck check \
         generate clean docker help
 
-## build: Compile the binary into ./bin/requests (run `make web` first to include the UI)
+## build: Compile the binary into ./bin/hail (run `make web` first to include the UI)
 build:
 	@mkdir -p $(BIN_DIR)
 	go build $(LDFLAGS) -o $(BIN_DIR)/$(BINARY) $(CMD)

@@ -1,5 +1,5 @@
-# Binaries — anchored to repo root so they do not match cmd/requests/.
-/requests
+# Binaries — anchored to repo root so they do not match cmd/hail/.
+/hail
 bin/
 *.exe
 *.exe~

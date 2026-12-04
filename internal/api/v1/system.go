@@ -1,4 +1,4 @@
-// Package v1 holds the handlers for Requests's /api/v1 HTTP API.
+// Package v1 holds the handlers for Hail's /api/v1 HTTP API.
 package v1
 
 import (
@@ -8,8 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/beacon-stack/requests/internal/pulse"
-	"github.com/beacon-stack/requests/internal/version"
+	"github.com/beacon-stack/hail/internal/pulse"
+	"github.com/beacon-stack/hail/internal/version"
 )
 
 // SystemInfo is the static and live state the system endpoints report.

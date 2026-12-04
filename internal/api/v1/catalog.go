@@ -7,9 +7,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/beacon-stack/requests/internal/api/middleware"
-	"github.com/beacon-stack/requests/internal/core/catalog"
-	"github.com/beacon-stack/requests/internal/core/requests"
+	"github.com/beacon-stack/hail/internal/api/middleware"
+	"github.com/beacon-stack/hail/internal/core/catalog"
+	"github.com/beacon-stack/hail/internal/core/requests"
 )
 
 type titleBody struct {

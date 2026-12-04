@@ -16,7 +16,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/beacon-stack/requests/internal/core/catalog"
+	"github.com/beacon-stack/hail/internal/core/catalog"
 )
 
 // Keys the fakes insist on. Tests check these never reach a response.

@@ -64,7 +64,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/beacon-stack/requests
+        - github.com/beacon-stack/hail
   exclusions:
     generated: lax
     paths:

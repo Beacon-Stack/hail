@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/beacon-stack/requests/internal/config"
-	"github.com/beacon-stack/requests/internal/db"
+	"github.com/beacon-stack/hail/internal/config"
+	"github.com/beacon-stack/hail/internal/db"
 )
 
 // DB opens a migrated database in a temp folder.
 func DB(t *testing.T) *sql.DB {
 	t.Helper()
-	d, err := db.Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "requests.db")})
+	d, err := db.Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "hail.db")})
 	if err != nil {
 		t.Fatal(err)
 	}

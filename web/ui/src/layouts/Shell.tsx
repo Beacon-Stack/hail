@@ -67,7 +67,7 @@ export default function Shell() {
           style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "var(--color-text-primary)" }}
         >
           <BrandMark size={28} />
-          <span style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>Requests</span>
+          <span style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>Hail</span>
         </NavLink>
 
         {shown.length > 1 && (

@@ -1,5 +1,5 @@
-// Package pulse integrates Requests with the Pulse control plane. When
-// configured, Requests registers itself on startup and sends heartbeats so
+// Package pulse integrates Hail with the Pulse control plane. When
+// configured, Hail registers itself on startup and sends heartbeats so
 // it shows up beside the other apps, and so it can find Prism and Pilot.
 package pulse
 
@@ -13,19 +13,19 @@ import (
 
 	"github.com/beacon-stack/pulse/pkg/sdk"
 
-	"github.com/beacon-stack/requests/internal/config"
-	"github.com/beacon-stack/requests/internal/version"
+	"github.com/beacon-stack/hail/internal/config"
+	"github.com/beacon-stack/hail/internal/version"
 )
 
 const (
-	// ServiceType is the type Requests registers under in Pulse.
+	// ServiceType is the type Hail registers under in Pulse.
 	ServiceType = "request-manager"
-	// CapabilityRequests is what Requests offers the rest of the stack.
+	// CapabilityRequests is what Hail offers the rest of the stack.
 	CapabilityRequests = "requests"
 )
 
-// Capabilities is what Requests declares to Pulse on registration. It
-// must not include content:movies or content:tv: those are how Requests
+// Capabilities is what Hail declares to Pulse on registration. It
+// must not include content:movies or content:tv: those are how Hail
 // itself finds Prism and Pilot.
 var Capabilities = []string{CapabilityRequests}
 
@@ -40,8 +40,8 @@ type Integration struct {
 // if Pulse is configured but unreachable after retries; the caller should
 // continue in standalone mode.
 //
-// serviceAPIKey is this Requests instance's own API key. It is sent during
-// registration so Pilot and Prism can discover and authenticate with Requests
+// serviceAPIKey is this Hail instance's own API key. It is sent during
+// registration so Pilot and Prism can discover and authenticate with Hail
 // through Pulse's service registry.
 //
 // New blocks while it retries (up to about two minutes), so callers that
@@ -87,7 +87,7 @@ func New(cfg config.PulseConfig, serverHost string, serverPort int, serviceAPIKe
 	return &Integration{Client: client, logger: logger}, nil
 }
 
-// AdvertiseURL is the address Requests tells Pulse it can be reached at. When
+// AdvertiseURL is the address Hail tells Pulse it can be reached at. When
 // the server binds to every interface, the bind address is useless to
 // other machines, so ADVERTISE_HOST is used, then the system hostname
 // (which resolves inside a Docker network), then localhost.

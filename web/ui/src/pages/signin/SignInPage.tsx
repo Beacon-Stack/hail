@@ -93,7 +93,7 @@ export default function SignInPage() {
       <div style={{ width: "100%", maxWidth: 380, display: "flex", flexDirection: "column", gap: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <BrandMark size={40} />
-          <h1 style={{ margin: 0, fontSize: 26, fontWeight: 700, letterSpacing: "-0.02em" }}>Requests</h1>
+          <h1 style={{ margin: 0, fontSize: 26, fontWeight: 700, letterSpacing: "-0.02em" }}>Hail</h1>
         </div>
 
         <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "var(--color-text-secondary)" }}>

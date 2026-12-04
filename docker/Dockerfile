@@ -30,10 +30,10 @@ COPY --from=frontend /app/web/static/ ./web/static/
 
 # No cgo dependencies (modernc.org/sqlite is pure Go), so the binary is static.
 RUN CGO_ENABLED=0 GOOS=linux go build \
-      -ldflags "-X github.com/beacon-stack/requests/internal/version.Version=${VERSION} \
-                -X github.com/beacon-stack/requests/internal/version.BuildTime=${BUILD_TIME} \
+      -ldflags "-X github.com/beacon-stack/hail/internal/version.Version=${VERSION} \
+                -X github.com/beacon-stack/hail/internal/version.BuildTime=${BUILD_TIME} \
                 -s -w" \
-      -o /requests ./cmd/requests
+      -o /hail ./cmd/hail
 
 # ── Final stage ───────────────────────────────────────────────────────────────
 FROM alpine:3.21
@@ -41,16 +41,16 @@ FROM alpine:3.21
 # ca-certificates: HTTPS to a media server reached over TLS.
 # tzdata: correct local times in the UI.
 RUN apk add --no-cache ca-certificates tzdata && \
-    adduser -D -u 1000 requests
+    adduser -D -u 1000 hail
 
-COPY --from=builder /requests /usr/local/bin/requests
+COPY --from=builder /hail /usr/local/bin/hail
 
 # Beacon-stack-shaped defaults: the published image expects to land in a
 # compose with a service named `pulse`. For standalone use, override these
 # in the container's `environment:` block (see docker/docker-compose.yml).
-ENV REQUESTS_DATABASE_PATH=/config/requests.db \
-    REQUESTS_PULSE_URL=http://pulse:9696 \
-    REQUESTS_LOG_LEVEL=info \
+ENV HAIL_DATABASE_PATH=/config/hail.db \
+    HAIL_PULSE_URL=http://pulse:9696 \
+    HAIL_LOG_LEVEL=info \
     TZ=UTC
 
 # /config holds the database and settings.
@@ -58,6 +58,6 @@ VOLUME ["/config"]
 
 EXPOSE 8686
 
-USER requests
+USER hail
 
-ENTRYPOINT ["/usr/local/bin/requests"]
+ENTRYPOINT ["/usr/local/bin/hail"]

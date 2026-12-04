@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <circle cx="16" cy="16" r="16" fill="#f5a524"/>
-  <!-- dash dash: the letter M in Requests code -->
-  <rect x="6" y="14" width="8.5" height="4" rx="2" fill="#1a1206"/>
-  <rect x="17.5" y="14" width="8.5" height="4" rx="2" fill="#1a1206"/>
+  <!-- A ticket with a plus: ask for one more. Same mark as the header. -->
+  <path d="M5 4h22a3 3 0 0 1 3 3v5a4 4 0 0 0 0 8v5a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-5a4 4 0 0 0 0-8V7a3 3 0 0 1 3-3z" fill="#f5a524"/>
+  <path d="M16 10v12M10 16h12" stroke="#1a1206" stroke-width="3" stroke-linecap="round"/>
 </svg>

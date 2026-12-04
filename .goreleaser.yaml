@@ -1,4 +1,4 @@
-# GoReleaser config for Requests
+# GoReleaser config for Hail
 # https://goreleaser.com
 #
 # Triggered from .github/workflows/release.yml on `v*` tag pushes.
@@ -7,7 +7,7 @@
 
 version: 2
 
-project_name: requests
+project_name: hail
 
 before:
   hooks:
@@ -15,9 +15,9 @@ before:
     - sh -c "cd web/ui && npm ci && npm run build"
 
 builds:
-  - id: requests
-    main: ./cmd/requests
-    binary: requests
+  - id: hail
+    main: ./cmd/hail
+    binary: hail
     env:
       - CGO_ENABLED=0
     goos:
@@ -32,12 +32,12 @@ builds:
         goarch: arm64
     ldflags:
       - -s -w
-      - -X github.com/beacon-stack/requests/internal/version.Version={{.Version}}
-      - -X github.com/beacon-stack/requests/internal/version.BuildTime={{.Date}}
+      - -X github.com/beacon-stack/hail/internal/version.Version={{.Version}}
+      - -X github.com/beacon-stack/hail/internal/version.BuildTime={{.Date}}
 
 archives:
-  - id: requests
-    ids: [requests]
+  - id: hail
+    ids: [hail]
     name_template: >-
       {{ .ProjectName }}_
       {{- .Version }}_
@@ -70,9 +70,9 @@ changelog:
 # job (which pushes multi-arch) so a release never downgrades arm64 users.
 dockers:
   - image_templates:
-      - 'ghcr.io/beacon-stack/requests:{{ .Version }}'
-      - 'ghcr.io/beacon-stack/requests:v{{ .Major }}.{{ .Minor }}'
-      - 'ghcr.io/beacon-stack/requests:v{{ .Major }}'
+      - 'ghcr.io/beacon-stack/hail:{{ .Version }}'
+      - 'ghcr.io/beacon-stack/hail:v{{ .Major }}.{{ .Minor }}'
+      - 'ghcr.io/beacon-stack/hail:v{{ .Major }}'
     dockerfile: docker/Dockerfile.goreleaser
     use: buildx
     goos: linux
@@ -80,9 +80,9 @@ dockers:
     build_flag_templates:
       - '--pull'
       - '--platform=linux/amd64'
-      - '--label=org.opencontainers.image.title=requests'
+      - '--label=org.opencontainers.image.title=hail'
       - '--label=org.opencontainers.image.description=Watch history for the Beacon media stack'
-      - '--label=org.opencontainers.image.source=https://github.com/beacon-stack/requests'
+      - '--label=org.opencontainers.image.source=https://github.com/beacon-stack/hail'
       - '--label=org.opencontainers.image.version={{ .Version }}'
       - '--label=org.opencontainers.image.revision={{ .FullCommit }}'
       - '--label=org.opencontainers.image.licenses=MIT'
@@ -90,7 +90,7 @@ dockers:
 release:
   github:
     owner: beacon-stack
-    name: requests
+    name: hail
   draft: false
   prerelease: auto
   name_template: 'v{{ .Version }}'

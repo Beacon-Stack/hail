@@ -13,8 +13,8 @@ import (
 var staticFiles embed.FS
 
 const notBuiltHTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Requests</title></head>
-<body><p>The Requests web UI was not included in this build. Run <code>make web</code>,
+<html lang="en"><head><meta charset="utf-8"><title>Hail</title></head>
+<body><p>The Hail web UI was not included in this build. Run <code>make web</code>,
 then rebuild. The API is available at <a href="/api/docs">/api/docs</a>.</p></body></html>
 `
 

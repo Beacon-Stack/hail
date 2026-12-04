@@ -12,7 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/beacon-stack/requests/internal/events"
+	"github.com/beacon-stack/hail/internal/events"
 )
 
 const (

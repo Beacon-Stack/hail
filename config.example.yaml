@@ -1,18 +1,18 @@
-# Requests configuration. Every key can also be set with an environment
-# variable: REQUESTS_<SECTION>_<KEY>, e.g. REQUESTS_SERVER_PORT=8686.
+# Hail configuration. Every key can also be set with an environment
+# variable: HAIL_<SECTION>_<KEY>, e.g. HAIL_SERVER_PORT=8686.
 
 server:
   host: "0.0.0.0"
   port: 8686
-  # Reverse proxies in front of Requests (IPs or CIDRs). A request from one of
+  # Reverse proxies in front of Hail (IPs or CIDRs). A request from one of
   # them must carry X-Forwarded-For; otherwise the client counts as remote.
   # trusted_proxies: ["172.18.0.0/16"]
   # Extra host names that count as your own network for first setup. IPs,
   # localhost and .local/.lan names always do.
-  # allowed_hosts: ["requests.home.example.com"]
+  # allowed_hosts: ["hail.home.example.com"]
 
 database:
-  # path: /config/requests.db  # SQLite file; defaults to /config or ~/.config/requests
+  # path: /config/hail.db  # SQLite file; defaults to /config or ~/.config/hail
 
 log:
   level: info   # debug, info, warn, error
