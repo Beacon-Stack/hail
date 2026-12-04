@@ -122,7 +122,7 @@ function SeasonRow({
     <>
       <span style={{ fontSize: 14, fontWeight: 600, color: "var(--color-text-primary)" }}>Season {season.number}</span>
       <span style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>
-        {season.episodes === 1 ? "1 episode" : `${season.episodes} episodes`}
+        {season.episodes === 0 ? "Not out yet" : season.episodes === 1 ? "1 episode" : `${season.episodes} episodes`}
         {year ? ` · ${year}` : ""}
       </span>
     </>
