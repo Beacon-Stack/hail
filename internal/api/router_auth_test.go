@@ -29,6 +29,8 @@ import (
 	"github.com/beacon-stack/requests/internal/api/middleware"
 	"github.com/beacon-stack/requests/internal/api/ws"
 	"github.com/beacon-stack/requests/internal/config"
+	"github.com/beacon-stack/requests/internal/core/catalog"
+	"github.com/beacon-stack/requests/internal/core/catalogtest"
 	"github.com/beacon-stack/requests/internal/core/plexidtest"
 	"github.com/beacon-stack/requests/internal/core/users"
 	"github.com/beacon-stack/requests/internal/testutil"
@@ -55,7 +57,12 @@ var adminEndpoints = []endpoint{
 }
 
 // everyoneEndpoints answer any signed-in person.
-var everyoneEndpoints = []endpoint{}
+var everyoneEndpoints = []endpoint{
+	{"GET", "/api/v1/search?q=dune", ""},
+	{"GET", "/api/v1/browse?kind=movie", ""},
+	{"GET", "/api/v1/movies/438631", ""},
+	{"GET", "/api/v1/shows/95396", ""},
+}
 
 // otherProtected need a sign-in but are not JSON operations.
 var otherProtected = []endpoint{
@@ -70,6 +77,8 @@ type testEnv struct {
 	t    *testing.T
 	srv  *httptest.Server
 	plex *plexidtest.Server
+	// prism is the stand-in Prism behind movie lookups.
+	prism *catalogtest.App
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -82,10 +91,14 @@ func newTestEnv(t *testing.T) *testEnv {
 
 	_, logSystem := beaconlog.New(beaconlog.Config{Service: "requests", Level: "error", Format: "json"})
 	t.Cleanup(func() { logSystem.Close(context.Background()) })
+	prism := catalogtest.Prism(t, catalogtest.Title{TMDBID: 438631, Title: "Dune", Year: 2021})
+	pilot := catalogtest.Pilot(t, catalogtest.Title{TMDBID: 95396, Title: "Severance", Year: 2022, Seasons: map[int]int{1: 9}})
+	prism.Have(catalogtest.InLibrary{TMDBID: 438631, Status: "downloaded"})
 	dir := t.TempDir()
 	h := NewRouter(RouterConfig{
 		APIKey:     config.Secret(testAPIKey),
 		Users:      users.New(testutil.DB(t), users.Options{PlexURL: plex.URL, Product: "Beacon Requests"}, logger),
+		Catalog:    catalog.New(catalogtest.Locator(prism, pilot), nil, logger),
 		Logger:     logger,
 		StartTime:  time.Now(),
 		DBPath:     filepath.Join(dir, "requests.db"),
@@ -98,7 +111,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &testEnv{t: t, srv: srv, plex: plex}
+	return &testEnv{t: t, srv: srv, plex: plex, prism: prism}
 }
 
 // browser is one person's browser: it keeps cookies.
@@ -263,9 +276,13 @@ func TestAuth_EveryOperationIsListed(t *testing.T) {
 	_, spec := e.browser().do("GET", "/api/openapi.json", "", "X-Api-Key", testAPIKey)
 	listed := map[string]bool{}
 	for _, ep := range all(adminEndpoints, everyoneEndpoints) {
-		listed[ep.path] = true
+		path, _, _ := strings.Cut(ep.path, "?")
+		listed[path] = true
 	}
-	listed["/api/v1/people/{id}"] = true
+	// Paths with a parameter, each covered above with a real value.
+	for _, templated := range []string{"/api/v1/people/{id}", "/api/v1/movies/{tmdbId}", "/api/v1/shows/{tmdbId}"} {
+		listed[templated] = true
+	}
 	paths := strings.Split(spec, `"/api/v1/`)[1:]
 	if len(paths) < 4 {
 		t.Fatalf("found %d paths in the API description; the test is not reading it", len(paths))
@@ -405,6 +422,47 @@ func TestNoAnswerCarriesAPlexToken(t *testing.T) {
 		for _, secret := range []string{oliveToken, samToken, rexToken, "example.com"} {
 			if strings.Contains(a, secret) {
 				t.Errorf("%q appears in an answer: %.200s", secret, a)
+			}
+		}
+	}
+}
+
+// Search is the first thing a requester can do. It must work for them,
+// and must not hand them the keys it uses or say where Prism lives.
+func TestCatalog_ARequesterCanSearchAndLearnsNothingElse(t *testing.T) {
+	e := newTestEnv(t)
+	_, sam := e.people()
+
+	code, body := sam.do("GET", "/api/v1/search?q=dune", "")
+	if code != 200 || !strings.Contains(body, `"title":"Dune"`) || !strings.Contains(body, `"availability":"available"`) || !strings.Contains(body, `"missing":[]`) {
+		t.Fatalf("search = %d %s", code, body)
+	}
+	code, body = sam.do("GET", "/api/v1/shows/95396", "")
+	if code != 200 || !strings.Contains(body, `"seasons":[{"number":1,"episodes":9`) || !strings.Contains(body, `"availability":"none"`) {
+		t.Fatalf("show = %d %s", code, body)
+	}
+	if code, _ := sam.do("GET", "/api/v1/movies/1", ""); code != http.StatusNotFound {
+		t.Errorf("unknown movie = %d; want 404", code)
+	}
+
+	answers := []string{}
+	for _, ep := range everyoneEndpoints {
+		_, body := sam.do(ep.method, ep.path, ep.body)
+		answers = append(answers, body)
+	}
+	e.prism.SetDown(true)
+	code, body = sam.do("GET", "/api/v1/movies/438631", "")
+	if code != http.StatusBadGateway {
+		t.Errorf("movie with Prism down = %d; want 502", code)
+	}
+	_, half := sam.do("GET", "/api/v1/search?q=severance", "")
+	if !strings.Contains(half, `"missing":["movie"]`) || !strings.Contains(half, "Severance") {
+		t.Errorf("search with Prism down = %s", half)
+	}
+	for _, a := range append(answers, body, half) {
+		for _, secret := range []string{catalogtest.PrismKey, catalogtest.PilotKey, e.prism.URL} {
+			if strings.Contains(a, secret) {
+				t.Errorf("%q appears in an answer to a requester: %.200s", secret, a)
 			}
 		}
 	}

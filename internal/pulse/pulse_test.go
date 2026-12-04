@@ -1,6 +1,7 @@
 package pulse
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -210,5 +211,28 @@ func TestManager_CloseDuringRegistration(t *testing.T) {
 	waitDone(t, m)
 	if m.Integration() != nil {
 		t.Fatal("Integration() must stay nil when Close ran before registration finished")
+	}
+}
+
+func TestPickPeer(t *testing.T) {
+	services := []sdk.Service{
+		{Name: "pilot", APIURL: "http://pilot:8383", APIKey: "pk", Status: "online", Capabilities: []string{"content:tv"}},
+		{Name: "old-prism", APIURL: "http://old:8282", APIKey: "ok", Status: "offline", Capabilities: []string{"content:movies"}},
+		{Name: "prism", APIURL: "http://prism:8282", APIKey: "mk", Status: "online", Capabilities: []string{"content:movies"}},
+		{Name: "keyless", APIURL: "http://x", Status: "online", Capabilities: []string{"content:music"}},
+	}
+	if p, err := pickPeer(services, "content:movies"); err != nil || p.URL != "http://prism:8282" || p.APIKey != "mk" {
+		t.Errorf("movies = %+v, %v; want the online Prism", p, err)
+	}
+	if p, err := pickPeer(services, "content:tv"); err != nil || p.URL != "http://pilot:8383" {
+		t.Errorf("tv = %+v, %v", p, err)
+	}
+	// Without a key there is no way to call it.
+	if _, err := pickPeer(services, "content:music"); !errors.Is(err, ErrNoPeer) {
+		t.Errorf("an app with no key = %v", err)
+	}
+	var none *Manager
+	if _, err := none.FindMediaManager(context.Background(), "content:tv"); !errors.Is(err, ErrNoPeer) {
+		t.Errorf("with no Pulse = %v", err)
 	}
 }

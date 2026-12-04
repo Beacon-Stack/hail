@@ -1,8 +1,14 @@
 package pulse
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
+
+	"github.com/beacon-stack/pulse/pkg/sdk"
 
 	"github.com/beacon-stack/requests/internal/config"
 )
@@ -118,4 +124,52 @@ func (m *Manager) Close() {
 	m.integ = nil
 	m.mu.Unlock()
 	integ.Close()
+}
+
+// Peer is another Beacon app, as Pulse describes it.
+type Peer struct {
+	URL    string
+	APIKey string
+}
+
+// ErrNoPeer is returned when Pulse is not connected or knows no app with
+// the capability asked for.
+var ErrNoPeer = errors.New("no such app is registered with Pulse")
+
+// MediaManagerType is the Pulse service type of Prism and Pilot. Other
+// apps declare content:movies and content:tv too (they work with that
+// content), so the type is what tells a library manager apart.
+const MediaManagerType = "media-manager"
+
+// FindMediaManager returns the library manager for a capability:
+// "content:movies" finds Prism, "content:tv" finds Pilot.
+func (m *Manager) FindMediaManager(ctx context.Context, capability string) (Peer, error) {
+	integ := m.Integration()
+	if integ == nil || integ.Client == nil {
+		return Peer{}, ErrNoPeer
+	}
+	services, err := integ.Client.DiscoverByType(ctx, MediaManagerType)
+	if err != nil {
+		return Peer{}, fmt.Errorf("asking Pulse for its apps: %w", err)
+	}
+	return pickPeer(services, capability)
+}
+
+// pickPeer chooses the service with the capability, preferring one that
+// Pulse says is online.
+func pickPeer(services []sdk.Service, capability string) (Peer, error) {
+	var found *sdk.Service
+	for i := range services {
+		svc := &services[i]
+		if svc.APIURL == "" || svc.APIKey == "" || !slices.Contains(svc.Capabilities, capability) {
+			continue
+		}
+		if found == nil || (found.Status != "online" && svc.Status == "online") {
+			found = svc
+		}
+	}
+	if found == nil {
+		return Peer{}, ErrNoPeer
+	}
+	return Peer{URL: found.APIURL, APIKey: found.APIKey}, nil
 }

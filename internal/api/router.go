@@ -17,6 +17,7 @@ import (
 	v1 "github.com/beacon-stack/requests/internal/api/v1"
 	"github.com/beacon-stack/requests/internal/api/ws"
 	"github.com/beacon-stack/requests/internal/config"
+	"github.com/beacon-stack/requests/internal/core/catalog"
 	"github.com/beacon-stack/requests/internal/core/users"
 	"github.com/beacon-stack/requests/internal/pulse"
 	"github.com/beacon-stack/requests/internal/version"
@@ -27,7 +28,9 @@ type RouterConfig struct {
 	// APIKey is the admin key scripts and other services send.
 	APIKey config.Secret
 	// Users signs people in and knows their sessions.
-	Users       *users.Service
+	Users *users.Service
+	// Catalog looks titles up through Prism and Pilot.
+	Catalog     *catalog.Service
 	AuthNetwork middleware.NetworkTrust
 	Logger      *slog.Logger
 	StartTime   time.Time
@@ -121,6 +124,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	oapi.Security = []map[string][]string{{"ApiKeyAuth": {}}}
 
 	v1.RegisterUserRoutes(humaAPI, cfg.Users)
+	v1.RegisterCatalogRoutes(humaAPI, cfg.Catalog)
 	v1.RegisterSystemRoutes(humaAPI, v1.SystemInfo{
 		StartTime:   cfg.StartTime,
 		DBPath:      cfg.DBPath,

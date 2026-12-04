@@ -240,3 +240,74 @@
   .rq-tabs .rq-nav-link { flex-direction: column; gap: 2px; height: 44px; font-size: 11px; }
   .rq-main { padding-bottom: 84px !important; }
 }
+
+/* Search box: big enough to tap, and 16px so a phone does not zoom in. */
+.rq-search {
+  width: 100%;
+  height: 52px;
+  padding: 0 48px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: 16px;
+}
+.rq-search::placeholder { color: var(--color-text-muted); }
+.rq-search:focus { outline: 2px solid var(--color-accent); outline-offset: 1px; border-color: transparent; }
+.rq-search::-webkit-search-cancel-button { display: none; }
+
+/* Posters: a grid for results, a sideways-scrolling row for lists. */
+.rq-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 20px 14px;
+}
+.rq-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(124px, 148px);
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+.rq-row > * { scroll-snap-align: start; }
+@media (max-width: 640px) {
+  .rq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; }
+  /* Rows run to the screen's edge so it is plain there is more. */
+  .rq-row { margin: 0 -16px; padding: 0 16px 8px; scroll-padding: 0 16px; }
+}
+
+.rq-card { border-radius: 10px; transition: transform 0.15s ease; }
+.rq-card:hover { transform: translateY(-3px); }
+.rq-card:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+
+.rq-skeleton {
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  background: var(--color-bg-elevated);
+  animation: rq-pulse 1.4s ease-in-out infinite;
+}
+@keyframes rq-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+  .rq-skeleton { animation: none; }
+  .rq-card:hover { transform: none; }
+}
+
+/* A title's page: its backdrop fades into the page behind the heading. */
+.rq-backdrop {
+  position: absolute;
+  inset: 56px 0 auto 0;
+  height: min(60vh, 460px);
+  background-size: cover;
+  background-position: center 20%;
+  opacity: 0.32;
+  mask-image: linear-gradient(to bottom, black 20%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, black 20%, transparent);
+  pointer-events: none;
+}
+.rq-title-head { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: end; }
+@media (max-width: 640px) {
+  .rq-title-head { grid-template-columns: 112px minmax(0, 1fr); gap: 16px; }
+}

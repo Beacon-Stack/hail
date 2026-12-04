@@ -25,6 +25,7 @@ import (
 	"github.com/beacon-stack/requests/internal/api/middleware"
 	"github.com/beacon-stack/requests/internal/api/ws"
 	"github.com/beacon-stack/requests/internal/config"
+	"github.com/beacon-stack/requests/internal/core/catalog"
 	"github.com/beacon-stack/requests/internal/core/users"
 	"github.com/beacon-stack/requests/internal/db"
 	"github.com/beacon-stack/requests/internal/events"
@@ -150,10 +151,26 @@ func run() error {
 	pulseMgr := pulse.Start(cfg.Pulse, cfg.Server.Host, cfg.Server.Port, cfg.Auth.APIKey.Value(), logger)
 	defer pulseMgr.Close()
 
+	// ── Catalog ───────────────────────────────────────────────────────────
+	// Prism (movies) and Pilot (shows) are found through Pulse each time,
+	// so one that starts later or moves is picked up without a restart.
+	catalogSvc := catalog.New(func(ctx context.Context, kind catalog.Kind) (catalog.App, error) {
+		capability := "content:movies"
+		if kind == catalog.Show {
+			capability = "content:tv"
+		}
+		peer, err := pulseMgr.FindMediaManager(ctx, capability)
+		if err != nil {
+			return catalog.App{}, err
+		}
+		return catalog.App{URL: peer.URL, APIKey: peer.APIKey}, nil
+	}, nil, logger)
+
 	// ── HTTP server ───────────────────────────────────────────────────────
 	router := api.NewRouter(api.RouterConfig{
 		APIKey:      cfg.Auth.APIKey,
 		Users:       userSvc,
+		Catalog:     catalogSvc,
 		AuthNetwork: authNetwork,
 		Logger:      logger,
 		StartTime:   startTime,
