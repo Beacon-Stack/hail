@@ -26,6 +26,7 @@ import (
 	"github.com/beacon-stack/requests/internal/api/ws"
 	"github.com/beacon-stack/requests/internal/config"
 	"github.com/beacon-stack/requests/internal/core/catalog"
+	"github.com/beacon-stack/requests/internal/core/requests"
 	"github.com/beacon-stack/requests/internal/core/users"
 	"github.com/beacon-stack/requests/internal/db"
 	"github.com/beacon-stack/requests/internal/events"
@@ -166,11 +167,27 @@ func run() error {
 		return catalog.App{URL: peer.URL, APIKey: peer.APIKey}, nil
 	}, nil, logger)
 
+	// ── Requests ──────────────────────────────────────────────────────────
+	// Once a minute, requests being fetched are checked against Prism.
+	requestSvc := requests.New(database.SQL, catalogSvc, logger)
+	trackCtx, stopTracking := context.WithCancel(context.Background())
+	trackDone := make(chan struct{})
+	go func() {
+		defer close(trackDone)
+		requestSvc.Run(trackCtx, time.Minute)
+	}()
+	// Stop before the database closes (defers run in reverse).
+	defer func() {
+		stopTracking()
+		<-trackDone
+	}()
+
 	// ── HTTP server ───────────────────────────────────────────────────────
 	router := api.NewRouter(api.RouterConfig{
 		APIKey:      cfg.Auth.APIKey,
 		Users:       userSvc,
 		Catalog:     catalogSvc,
+		Requests:    requestSvc,
 		AuthNetwork: authNetwork,
 		Logger:      logger,
 		StartTime:   startTime,

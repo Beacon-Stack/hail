@@ -4,7 +4,8 @@ Requests is where the people who watch a Beacon library ask for movies and
 shows. It is the only Beacon app meant for people who are not its owner,
 and the one most likely to be reachable from the internet. Registered with
 Pulse as type `request-manager`. Port 8686. The plan is
-`../plans/requests-app.md`; sign-in and search are built, requests are not.
+`../plans/requests-app.md`; sign-in, search and movie requests are built;
+show requests and notifications are not.
 
 "Requests" is a working name. It lives in one constant,
 `internal/version/version.go`, plus the module path, the `REQUESTS_` env
@@ -42,6 +43,7 @@ internal/core/plexidtest/ a stand-in plex.tv for tests
 internal/core/users/      who is let in and as what; sessions
 internal/core/catalog/    search, lists and title pages, asked of Prism and Pilot
 internal/core/catalogtest/ stand-ins for Prism and Pilot in tests
+internal/core/requests/   asking, deciding, handing to Prism, tracking
 web/ui/                   React + Vite; phone first, no sidebar
 ```
 
@@ -104,6 +106,31 @@ by hand with a second Plex account.
   requester. Their API keys stay inside `catalog`.
 - One app being down must leave the other half working
   (`TestSearch_OneAppDownLeavesTheOtherHalf`).
+
+## Requests
+
+- **This app adds things to the library and starts downloads.** Only
+  `requests.fulfil` does it, only after an admin's approval (or for an
+  admin's own request). Nothing a requester can call reaches
+  `catalog.AddMovie`.
+- A request is the caller's own: the person comes from the session,
+  the title's name from Prism. Neither is read from the request body.
+- One request in progress per title, held by a unique index
+  (`requests_one_open`), not by a look-then-insert. A second person
+  joins as a follower (`TestCreate_AtTheSameMoment`).
+- Status moves with `DecideRequest ... WHERE status = from`, so two
+  admins acting at once cannot both win, and approving twice adds the
+  movie once (`TestApprove_AddsTheMovieOnceAndTracksIt`).
+- A requester sees their own and joined requests only, never the reason
+  Prism refused (it can name folders), and learns of someone else's
+  request only that the title has been asked for.
+- The first search runs in the background and its failure does not fail
+  the request: the movie is monitored, so Prism keeps looking.
+- `Track` changes nothing when Prism cannot be read. Unreadable is not
+  "not downloaded" and not "gone".
+- `apiFetch` (shared) shows `errors[0].message` before `detail`, and huma
+  puts a wrapped Go error there. Do not pass `err` to `huma.NewError` on
+  an endpoint a requester can call.
 
 ## Regression guard: config from environment
 

@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,8 +67,10 @@ type Locator func(ctx context.Context, kind Kind) (App, error)
 
 const (
 	libraryTTL = 60 * time.Second
-	maxBody    = 16 << 20
-	pageSize   = 250
+	// callTimeout bounds an ordinary call to Prism or Pilot.
+	callTimeout = 20 * time.Second
+	maxBody     = 16 << 20
+	pageSize    = 250
 )
 
 // Service looks titles up.
@@ -92,16 +95,42 @@ type librarySnapshot struct {
 	titles map[int]owned // by TMDB id
 }
 
-// New creates a Service. A nil httpClient gets a 20 second timeout.
+// New creates a Service. Each call gets callTimeout unless its context
+// already has a deadline.
 func New(locate Locator, httpClient *http.Client, logger *slog.Logger) *Service {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 20 * time.Second}
+		httpClient = &http.Client{Timeout: 5 * time.Minute}
 	}
 	return &Service{locate: locate, http: httpClient, logger: logger, now: time.Now, library: map[Kind]*librarySnapshot{}}
 }
 
+// AppError is Prism or Pilot saying no. Its text is for admins and logs
+// only.
+type AppError struct {
+	Status int
+	Detail string
+}
+
+func (e *AppError) Error() string {
+	if e.Detail == "" {
+		return fmt.Sprintf("answered %d", e.Status)
+	}
+	return fmt.Sprintf("answered %d: %s", e.Status, e.Detail)
+}
+
 // get calls the app for kind and decodes its answer into out.
 func (s *Service) get(ctx context.Context, kind Kind, path string, query url.Values, out any) error {
+	return s.do(ctx, kind, http.MethodGet, path, query, nil, out)
+}
+
+// do calls the app for kind. in, when not nil, is sent as JSON; out,
+// when not nil, receives the answer.
+func (s *Service) do(ctx context.Context, kind Kind, method, path string, query url.Values, in, out any) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, callTimeout)
+		defer cancel()
+	}
 	app, err := s.locate(ctx, kind)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -110,27 +139,52 @@ func (s *Service) get(ctx context.Context, kind Kind, path string, query url.Val
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return fmt.Errorf("%w: building the request: %w", ErrUnavailable, err)
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return fmt.Errorf("%w: building the request: %w", ErrUnavailable, err)
 	}
 	req.Header.Set("X-Api-Key", app.APIKey)
 	req.Header.Set("Accept", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := s.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
+	if resp.StatusCode == http.StatusNotFound {
 		return ErrNotFound
-	case resp.StatusCode < 200 || resp.StatusCode > 299:
-		return fmt.Errorf("%w: %s answered %d", ErrUnavailable, path, resp.StatusCode)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		var problem struct {
+			Detail string `json:"detail"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&problem)
+		return fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, path, &AppError{Status: resp.StatusCode, Detail: problem.Detail})
+	}
+	if out == nil {
+		return nil
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
 		return fmt.Errorf("%w: reading the answer from %s: %w", ErrUnavailable, path, err)
 	}
 	return nil
+}
+
+// forget drops the remembered library for a kind, after changing it.
+func (s *Service) forget(kind Kind) {
+	s.mu.Lock()
+	delete(s.library, kind)
+	s.mu.Unlock()
 }
 
 // owns returns what the library holds, by TMDB id, read at most once a

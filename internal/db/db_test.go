@@ -54,7 +54,7 @@ func TestMigrate_CreatesSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(got)
-	want := []string{"sessions", "settings", "users"}
+	want := []string{"request_followers", "requests", "sessions", "settings", "users"}
 	if len(got) != len(want) {
 		t.Fatalf("tables = %v; want %v", got, want)
 	}
@@ -113,6 +113,17 @@ func TestSchema_Constraints(t *testing.T) {
 	if err := d.SQL.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("sessions left after deleting their person = %d, %v; want 0", n, err)
 	}
+
+	// One request in progress per title; a declined one does not count.
+	mustExec(`INSERT INTO users (id, plex_account_id, name, created_at, last_seen_at) VALUES ('u5', 5, 'Sam', ?, ?)`, now, now)
+	mustExec(`INSERT INTO requests (id, user_id, kind, tmdb_id, title, created_at) VALUES ('r1', 'u5', 'movie', 949, 'Heat', ?)`, now)
+	mustFail("a second open request for the same title",
+		`INSERT INTO requests (id, user_id, kind, tmdb_id, title, created_at) VALUES ('r2', 'u5', 'movie', 949, 'Heat', ?)`, now)
+	mustExec(`INSERT INTO requests (id, user_id, kind, tmdb_id, title, created_at) VALUES ('r3', 'u5', 'show', 949, 'A show with the same number', ?)`, now)
+	mustFail("unknown status", `UPDATE requests SET status = 'lost' WHERE id = 'r1'`)
+	mustExec(`UPDATE requests SET status = 'declined' WHERE id = 'r1'`)
+	mustExec(`INSERT INTO requests (id, user_id, kind, tmdb_id, title, created_at) VALUES ('r4', 'u5', 'movie', 949, 'Heat', ?)`, now)
+
 }
 
 func TestMigrate_DownAndUp(t *testing.T) {

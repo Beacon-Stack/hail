@@ -51,6 +51,12 @@ describe("HomePage", () => {
     expect(screen.getByRole("searchbox")).toHaveValue("dune");
   });
 
+  it("marks a title someone has asked for", async () => {
+    setup("/?q=heat", { results: [{ ...heat, poster_path: "/h.jpg", request: "pending" }, { ...dune, availability: "none", request: "processing", request_mine: true }], missing: [] });
+    expect(within((await screen.findByText("Heat")).closest("a")!).getByText("Requested")).toBeInTheDocument();
+    expect(within(screen.getByText("Dune").closest("a")!).getByText("You asked")).toBeInTheDocument();
+  });
+
   it("says which half is missing when Prism or Pilot is down", async () => {
     setup("/?q=dune", { results: [prophecy], missing: ["movie"] });
     expect(await screen.findByText(/Movies cannot be searched right now/)).toBeInTheDocument();

@@ -9,6 +9,7 @@ import Shell from "@/layouts/Shell";
 import SignInPage from "@/pages/signin/SignInPage";
 import HomePage from "@/pages/home/HomePage";
 import TitlePage from "@/pages/title/TitlePage";
+import RequestsPage from "@/pages/requests/RequestsPage";
 import PeoplePage from "@/pages/people/PeoplePage";
 import SystemPage from "@/pages/settings/system/SystemPage";
 import LogsPage from "@/pages/settings/system/Logs";
@@ -29,6 +30,7 @@ export default function App() {
                 <Route index element={<HomePage />} />
                 <Route path="movie/:tmdbId" element={<TitlePage kind="movie" />} />
                 <Route path="show/:tmdbId" element={<TitlePage kind="show" />} />
+                <Route path="requests" element={<RequestsPage />} />
                 <Route path="people" element={<PeoplePage />} />
                 <Route path="system" element={<SystemPage />} />
                 <Route path="logs" element={<LogsPage />} />

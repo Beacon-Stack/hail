@@ -53,13 +53,20 @@ type App struct {
 	titles  []Title
 	library []InLibrary
 	down    bool
+	// libraries is what GET /libraries answers (Prism).
+	libraries []map[string]any
+	// monitored is which library movies are monitored, by TMDB id.
+	monitored map[int]bool
+	// failAdd makes adding a movie fail with this message.
+	failAdd string
 	// Calls counts requests by path.
 	Calls map[string]int
 }
 
 func newApp(t *testing.T, kind catalog.Kind, key string, titles []Title) *App {
 	t.Helper()
-	a := &App{kind: kind, key: key, titles: titles, Calls: map[string]int{}}
+	a := &App{kind: kind, key: key, titles: titles, Calls: map[string]int{}, monitored: map[int]bool{}}
+	a.libraries = []map[string]any{{"id": "library-1", "name": "movies", "default_quality_profile_id": "profile-any"}}
 	a.Server = httptest.NewServer(http.HandlerFunc(a.serve))
 	t.Cleanup(a.Close)
 	return a
@@ -76,6 +83,54 @@ func (a *App) Have(items ...InLibrary) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.library = items
+}
+
+// SetLibraries replaces Prism's libraries: each pair is a name and its
+// default quality profile id.
+func (a *App) SetLibraries(pairs ...string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.libraries = nil
+	for i := 0; i+1 < len(pairs); i += 2 {
+		a.libraries = append(a.libraries, map[string]any{"id": "library-" + pairs[i], "name": pairs[i], "default_quality_profile_id": pairs[i+1]})
+	}
+}
+
+// FailAdd makes adding a movie fail with a message; "" stops that.
+func (a *App) FailAdd(message string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.failAdd = message
+}
+
+// Download marks a library movie as downloaded, as when Prism imports it.
+func (a *App) Download(tmdbID int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.library {
+		if a.library[i].TMDBID == tmdbID {
+			a.library[i].Status = "downloaded"
+		}
+	}
+}
+
+// Monitored reports whether a library movie is monitored.
+func (a *App) Monitored(tmdbID int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.monitored[tmdbID]
+}
+
+// Holds reports whether the library has a title.
+func (a *App) Holds(tmdbID int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, l := range a.library {
+		if l.TMDBID == tmdbID {
+			return true
+		}
+	}
+	return false
 }
 
 // SetDown makes every request fail.
@@ -111,6 +166,7 @@ func libraryID(tmdbID int) string { return "lib-" + strconv.Itoa(tmdbID) }
 func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.Calls[r.Method+" "+r.URL.Path]++
 	a.Calls[r.URL.Path]++
 	if a.down {
 		w.WriteHeader(http.StatusBadGateway)
@@ -148,6 +204,56 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		write(map[string]any{"results": results, "page": 1, "total_pages": 1})
+
+	case path == "/api/v1/libraries" && a.kind == catalog.Movie:
+		write(a.libraries)
+
+	case path == "/api/v1/movies" && r.Method == http.MethodPost:
+		var in struct {
+			TMDBID    int    `json:"tmdb_id"`
+			LibraryID string `json:"library_id"`
+			ProfileID string `json:"quality_profile_id"`
+			Monitored bool   `json:"monitored"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if a.failAdd != "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			write(map[string]any{"status": 500, "detail": a.failAdd})
+			return
+		}
+		for _, l := range a.library {
+			if l.TMDBID == in.TMDBID {
+				w.WriteHeader(http.StatusConflict)
+				write(map[string]any{"status": 409, "detail": "movie is already in the library"})
+				return
+			}
+		}
+		if in.LibraryID == "" || in.ProfileID == "" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			write(map[string]any{"status": 422, "detail": "library_id and quality_profile_id are required"})
+			return
+		}
+		a.library = append(a.library, InLibrary{TMDBID: in.TMDBID, Status: "released"})
+		a.monitored[in.TMDBID] = in.Monitored
+		w.WriteHeader(http.StatusCreated)
+		write(map[string]any{"id": libraryID(in.TMDBID), "tmdb_id": in.TMDBID})
+
+	case strings.HasPrefix(path, "/api/v1/movies/lib-"):
+		rest := strings.TrimPrefix(path, "/api/v1/movies/lib-")
+		id, _ := strconv.Atoi(strings.TrimSuffix(rest, "/search"))
+		switch {
+		case strings.HasSuffix(rest, "/search") && r.Method == http.MethodPost:
+			write(map[string]any{"result": "grabbed"})
+		case r.Method == http.MethodPut:
+			var in struct {
+				Monitored bool `json:"monitored"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			a.monitored[id] = in.Monitored
+			write(map[string]any{"id": libraryID(id)})
+		default:
+			write(map[string]any{"id": libraryID(id), "title": "T", "monitored": a.monitored[id], "library_id": "library-1", "quality_profile_id": "profile-any", "minimum_availability": "released", "tag_ids": []string{}})
+		}
 
 	case path == "/api/v1/movies" && a.kind == catalog.Movie:
 		movies := []map[string]any{}

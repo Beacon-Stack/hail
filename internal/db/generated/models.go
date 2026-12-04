@@ -4,6 +4,31 @@
 
 package db
 
+type Request struct {
+	ID            string  `json:"id"`
+	UserID        string  `json:"userId"`
+	Kind          string  `json:"kind"`
+	TmdbID        int64   `json:"tmdbId"`
+	Title         string  `json:"title"`
+	Year          int64   `json:"year"`
+	PosterPath    string  `json:"posterPath"`
+	Status        string  `json:"status"`
+	Note          string  `json:"note"`
+	DeclineReason string  `json:"declineReason"`
+	Error         string  `json:"error"`
+	TargetID      string  `json:"targetId"`
+	DecidedBy     *string `json:"decidedBy"`
+	CreatedAt     string  `json:"createdAt"`
+	DecidedAt     *string `json:"decidedAt"`
+	AvailableAt   *string `json:"availableAt"`
+}
+
+type RequestFollower struct {
+	RequestID string `json:"requestId"`
+	UserID    string `json:"userId"`
+	CreatedAt string `json:"createdAt"`
+}
+
 type Session struct {
 	TokenHash string `json:"tokenHash"`
 	UserID    string `json:"userId"`

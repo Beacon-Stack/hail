@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TitlePage, { facts, runtime, whatNow } from "./TitlePage";
@@ -35,11 +36,18 @@ const heat: TitleDetail = {
   seasons: [],
 };
 
+const posted: unknown[] = [];
+
 function show(path: string, answer: TitleDetail | number) {
   const asked: string[] = [];
+  posted.length = 0;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posted.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ request: { status: "pending" }, joined: false }));
+      }
       asked.push(String(input));
       return typeof answer === "number"
         ? new Response(JSON.stringify({ detail: "No such title." }), { status: answer })
@@ -86,6 +94,40 @@ describe("TitlePage", () => {
     expect(screen.getByText(/not in the library/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Seasons" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Cast" })).toBeNull();
+  });
+
+  it("asks for a movie, with the note", async () => {
+    show("/movie/949", heat);
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole("textbox"), " for Friday ");
+    await user.click(screen.getByRole("button", { name: "Ask for this movie" }));
+    await vi.waitFor(() => expect(posted).toEqual([{ kind: "movie", tmdb_id: 949, note: "for Friday" }]));
+  });
+
+  it("offers to join someone else's request, and nothing once it is yours", async () => {
+    show("/movie/949", { ...heat, request: "pending" });
+    expect(await screen.findByText("Requested")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask for it too" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+
+    show("/movie/949", { ...heat, request: "pending", request_mine: true });
+    expect(await screen.findByText("You asked")).toBeInTheDocument();
+    expect(screen.getByText(/waiting for the owner to approve/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ask/ })).toBeNull();
+  });
+
+  it("has no ask button for a show or for a movie we have", async () => {
+    show("/show/95396", { ...severance, availability: "none" });
+    expect(await screen.findByText(/Asking for shows is not built yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ask/ })).toBeNull();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+
+    show("/movie/949", { ...heat, availability: "available" });
+    expect(await screen.findByText("Available to watch")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ask/ })).toBeNull();
   });
 
   it("says so for a title that does not exist", async () => {

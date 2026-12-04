@@ -32,6 +32,7 @@ import (
 	"github.com/beacon-stack/requests/internal/core/catalog"
 	"github.com/beacon-stack/requests/internal/core/catalogtest"
 	"github.com/beacon-stack/requests/internal/core/plexidtest"
+	"github.com/beacon-stack/requests/internal/core/requests"
 	"github.com/beacon-stack/requests/internal/core/users"
 	"github.com/beacon-stack/requests/internal/testutil"
 )
@@ -54,6 +55,9 @@ var adminEndpoints = []endpoint{
 	{"GET", "/api/v1/system/logs", ""},
 	{"GET", "/api/v1/people", ""},
 	{"PATCH", "/api/v1/people/someone", `{"blocked":true}`},
+	{"POST", "/api/v1/requests/some-id/approve", ""},
+	{"POST", "/api/v1/requests/some-id/retry", ""},
+	{"POST", "/api/v1/requests/some-id/decline", `{"reason":"no"}`},
 }
 
 // everyoneEndpoints answer any signed-in person.
@@ -62,6 +66,8 @@ var everyoneEndpoints = []endpoint{
 	{"GET", "/api/v1/browse?kind=movie", ""},
 	{"GET", "/api/v1/movies/438631", ""},
 	{"GET", "/api/v1/shows/95396", ""},
+	{"GET", "/api/v1/requests", ""},
+	{"POST", "/api/v1/requests", `{"kind":"movie","tmdb_id":949}`},
 }
 
 // otherProtected need a sign-in but are not JSON operations.
@@ -91,14 +97,21 @@ func newTestEnv(t *testing.T) *testEnv {
 
 	_, logSystem := beaconlog.New(beaconlog.Config{Service: "requests", Level: "error", Format: "json"})
 	t.Cleanup(func() { logSystem.Close(context.Background()) })
-	prism := catalogtest.Prism(t, catalogtest.Title{TMDBID: 438631, Title: "Dune", Year: 2021})
+	prism := catalogtest.Prism(t,
+		catalogtest.Title{TMDBID: 438631, Title: "Dune", Year: 2021},
+		catalogtest.Title{TMDBID: 949, Title: "Heat", Year: 1995},
+		catalogtest.Title{TMDBID: 348, Title: "Alien", Year: 1979},
+	)
 	pilot := catalogtest.Pilot(t, catalogtest.Title{TMDBID: 95396, Title: "Severance", Year: 2022, Seasons: map[int]int{1: 9}})
 	prism.Have(catalogtest.InLibrary{TMDBID: 438631, Status: "downloaded"})
+	cat := catalog.New(catalogtest.Locator(prism, pilot), nil, logger)
+	database := testutil.DB(t)
 	dir := t.TempDir()
 	h := NewRouter(RouterConfig{
 		APIKey:     config.Secret(testAPIKey),
-		Users:      users.New(testutil.DB(t), users.Options{PlexURL: plex.URL, Product: "Beacon Requests"}, logger),
-		Catalog:    catalog.New(catalogtest.Locator(prism, pilot), nil, logger),
+		Users:      users.New(database, users.Options{PlexURL: plex.URL, Product: "Beacon Requests"}, logger),
+		Catalog:    cat,
+		Requests:   requests.New(database, cat, logger),
 		Logger:     logger,
 		StartTime:  time.Now(),
 		DBPath:     filepath.Join(dir, "requests.db"),
@@ -280,7 +293,10 @@ func TestAuth_EveryOperationIsListed(t *testing.T) {
 		listed[path] = true
 	}
 	// Paths with a parameter, each covered above with a real value.
-	for _, templated := range []string{"/api/v1/people/{id}", "/api/v1/movies/{tmdbId}", "/api/v1/shows/{tmdbId}"} {
+	for _, templated := range []string{
+		"/api/v1/people/{id}", "/api/v1/movies/{tmdbId}", "/api/v1/shows/{tmdbId}",
+		"/api/v1/requests/{id}/approve", "/api/v1/requests/{id}/retry", "/api/v1/requests/{id}/decline",
+	} {
 		listed[templated] = true
 	}
 	paths := strings.Split(spec, `"/api/v1/`)[1:]
@@ -466,6 +482,88 @@ func TestCatalog_ARequesterCanSearchAndLearnsNothingElse(t *testing.T) {
 				t.Errorf("%q appears in an answer to a requester: %.200s", secret, a)
 			}
 		}
+	}
+}
+
+// The whole loop through the router: a requester asks, sees only their
+// own, cannot decide; the admin approves; nobody but the admin learns
+// why something failed.
+func TestRequests_ThroughTheRouter(t *testing.T) {
+	e := newTestEnv(t)
+	olive, sam := e.people()
+	bo := e.browser()
+	e.plex.Add("plex-token-bo", plexidtest.Person{ID: 4, Name: "Bo", SharedWith: []string{"home"}})
+	bo.signIn("plex-token-bo")
+
+	code, body := sam.do("POST", "/api/v1/requests", `{"kind":"movie","tmdb_id":949,"note":"please"}`)
+	if code != 200 || !strings.Contains(body, `"status":"pending"`) || !strings.Contains(body, `"mine":true`) || !strings.Contains(body, `"title":"Heat"`) {
+		t.Fatalf("asking = %d %s", code, body)
+	}
+	id := between(body, `"id":"`, `","kind"`)
+
+	// Dune is already here.
+	if code, body := sam.do("POST", "/api/v1/requests", `{"kind":"movie","tmdb_id":438631}`); code != http.StatusConflict || !strings.Contains(body, "already in the library") {
+		t.Errorf("asking for what we have = %d %s", code, body)
+	}
+	// The API key is not a person.
+	if code, _ := e.browser().do("POST", "/api/v1/requests", `{"kind":"movie","tmdb_id":348}`, "X-Api-Key", testAPIKey); code != http.StatusForbidden {
+		t.Errorf("asking with the API key = %d; want 403", code)
+	}
+
+	// Search now marks Heat as asked for: Sam's own for Sam, someone's for Bo.
+	if _, s := sam.do("GET", "/api/v1/search?q=heat", ""); !strings.Contains(s, `"request":"pending","request_mine":true`) {
+		t.Errorf("Sam's search = %s", s)
+	}
+	_, boSearch := bo.do("GET", "/api/v1/movies/949", "")
+	if !strings.Contains(boSearch, `"request":"pending"`) || strings.Contains(boSearch, "request_mine") {
+		t.Errorf("Bo's view of Heat = %s", boSearch)
+	}
+	// Bo sees none of Sam's requests, and cannot decide on one by its id.
+	if _, list := bo.do("GET", "/api/v1/requests", ""); !strings.Contains(list, `"requests":[]`) {
+		t.Errorf("Bo's list = %s", list)
+	}
+	for _, action := range []string{"approve", "decline", "retry"} {
+		if code, _ := bo.do("POST", "/api/v1/requests/"+id+"/"+action, `{}`); code != http.StatusForbidden {
+			t.Errorf("a requester's %s = %d; want 403", action, code)
+		}
+	}
+	if e.prism.Holds(949) {
+		t.Fatal("Heat was added before an admin approved it")
+	}
+
+	// Prism refuses; the admin sees why, Sam does not.
+	e.prism.FailAdd("root folder /data/movies is not writable")
+	code, body = olive.do("POST", "/api/v1/requests/"+id+"/approve", "")
+	if code != 200 || !strings.Contains(body, `"status":"failed"`) || !strings.Contains(body, "not writable") {
+		t.Fatalf("approve with Prism failing = %d %s", code, body)
+	}
+	if _, list := sam.do("GET", "/api/v1/requests", ""); !strings.Contains(list, `"status":"failed"`) || strings.Contains(list, "not writable") || strings.Contains(list, "/data/movies") {
+		t.Errorf("Sam's list after the failure = %s", list)
+	}
+	// Bo, who did not ask, learns only that someone has.
+	if _, view := bo.do("GET", "/api/v1/movies/949", ""); !strings.Contains(view, `"request":"pending"`) || strings.Contains(view, "failed") {
+		t.Errorf("Bo's view of a failed request = %s", view)
+	}
+	e.prism.FailAdd("")
+	if code, body := olive.do("POST", "/api/v1/requests/"+id+"/retry", ""); code != 200 || !strings.Contains(body, `"status":"processing"`) {
+		t.Fatalf("retry = %d %s", code, body)
+	}
+	if !e.prism.Holds(949) {
+		t.Error("Heat is not in Prism after approval")
+	}
+	if code, _ := olive.do("POST", "/api/v1/requests/"+id+"/approve", ""); code != http.StatusConflict {
+		t.Errorf("approving twice = %d; want 409", code)
+	}
+	if code, _ := olive.do("POST", "/api/v1/requests/nope/decline", `{}`); code != http.StatusNotFound {
+		t.Errorf("declining nothing = %d; want 404", code)
+	}
+
+	// The admin's own request needs no approval.
+	if code, body := olive.do("POST", "/api/v1/requests", `{"kind":"movie","tmdb_id":348}`); code != 200 || !strings.Contains(body, `"status":"processing"`) {
+		t.Errorf("the admin asking = %d %s", code, body)
+	}
+	if _, list := olive.do("GET", "/api/v1/requests", ""); !strings.Contains(list, `"requested_by":"Sam"`) || !strings.Contains(list, `"title":"Alien"`) {
+		t.Errorf("the admin's list = %s", list)
 	}
 }
 

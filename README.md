@@ -3,8 +3,9 @@
 Where the people who watch your library ask for movies and shows. Part of
 the Beacon media stack.
 
-> **Status: early development.** Signing in and searching work. Asking
-> for a title, approving and fetching are not built yet. "Requests" is a working
+> **Status: early development.** Signing in, searching and asking for
+> movies work. Asking for shows, and telling people when something is
+> ready, are not built yet. "Requests" is a working
 > name.
 
 ## What it does today
@@ -20,6 +21,15 @@ the Beacon media stack.
   is down the other half still works.
 - **Title pages** with the overview, cast and, for a show, each season's
   state. The home page lists what is trending and coming soon.
+- **Ask for a movie** from its page, with an optional note. A second
+  person asking for the same movie joins the first request.
+- **The owner decides.** Requests wait on the Requests page until an
+  admin approves or declines them (with a reason the person sees). An
+  admin's own requests go straight through.
+- **Approved movies are handed to Prism**: added to its library, kept
+  monitored, and searched for at once. The request reads "being fetched"
+  until Prism has the file, then "ready to watch". If Prism will not
+  take it, the admin sees why and can try again.
 - **People page** for admins: who has signed in, make someone an admin,
   block someone.
 
@@ -37,6 +47,9 @@ Then, **from a device on the same network as the app**, open
 server. That first sign-in sets the app up: it becomes yours and learns
 which Plex server it serves. Until then nobody else can sign in, and the
 first sign-in is refused from outside your network.
+
+Movie requests go to Prism's library and that library's default quality
+profile. Prism must have exactly one library for now.
 
 If your Plex account owns more than one server, set `REQUESTS_PLEX_SERVER`
 to the name of the one to use before signing in.
@@ -69,6 +82,9 @@ Interactive docs are at `/api/docs` (admins). Scripts send the API key
 | `GET /api/v1/search?q=` | Movies and shows matching a title |
 | `GET /api/v1/browse?kind=&category=` | Trending, popular or coming soon |
 | `GET /api/v1/movies/{tmdbId}`, `/shows/{tmdbId}` | A title's page |
+| `POST /api/v1/requests` | Ask for a title (`kind`, `tmdb_id`, `note`) |
+| `GET /api/v1/requests` | Your requests; every request for an admin |
+| `POST /api/v1/requests/{id}/approve`, `/decline`, `/retry` | Decide (admin) |
 | `GET /api/v1/people` | Everyone who has signed in (admin) |
 | `PATCH /api/v1/people/{id}` | Change a role, block or unblock (admin) |
 

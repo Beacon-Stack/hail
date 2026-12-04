@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
-import { AvailabilityBadge, PosterImage } from "@/components/TitleCard";
+import { ArrowLeft, Ticket } from "lucide-react";
+import { toast } from "sonner";
+import { AvailabilityBadge, PosterImage, RequestedBadge } from "@/components/TitleCard";
+import { useCreateRequest } from "@/api/requests";
 import { Initials } from "@/components/Brand";
 import { tmdbImage, useTitle, type Kind, type Season, type TitleDetail } from "@/api/catalog";
 
@@ -28,7 +31,7 @@ export function facts(t: TitleDetail): string[] {
   return out;
 }
 
-/** What the page says about asking, until asking is built. */
+/** What the page says about a title's state, under its badge. */
 export function whatNow(t: TitleDetail): string {
   switch (t.availability) {
     case "available":
@@ -37,9 +40,62 @@ export function whatNow(t: TitleDetail): string {
       return "Some of this is in the library; the rest has not arrived or has not aired yet.";
     case "added":
       return "This has been added to the library and is being looked for. It is not ready to watch yet.";
-    default:
-      return "This is not in the library. Asking for it from here is the next thing being built.";
   }
+  if (t.request) {
+    if (!t.request_mine) return "Someone has already asked for this. Ask too and you will see it in your requests.";
+    return t.request === "processing"
+      ? "Your request was approved and it is being fetched."
+      : t.request === "failed"
+        ? "Your request was approved, but it could not be added yet. The owner has been shown why."
+        : "You asked for this. It is waiting for the owner to approve it.";
+  }
+  return t.kind === "movie"
+    ? "This is not in the library."
+    : "This is not in the library. Asking for shows is not built yet; movies can be asked for.";
+}
+
+/** The button and note for asking for a movie. */
+function Ask({ title }: { title: TitleDetail }) {
+  const create = useCreateRequest();
+  const [note, setNote] = useState("");
+  const joining = Boolean(title.request);
+
+  function ask() {
+    create.mutate(
+      { kind: title.kind, tmdb_id: title.tmdb_id, note: note.trim() || undefined },
+      {
+        onSuccess: ({ request, joined }) =>
+          toast.success(
+            joined
+              ? `You were added to the request for ${title.title}.`
+              : request.status === "pending"
+                ? `Asked for ${title.title}. It is waiting for approval.`
+                : `${title.title} is being fetched.`,
+          ),
+        onError: (err) => toast.error(err instanceof Error ? err.message : "Could not ask for it."),
+      },
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start", width: "100%", maxWidth: 420 }}>
+      {!joining && (
+        <input
+          type="text"
+          className="rq-input"
+          aria-label="A note for the owner (optional)"
+          placeholder="A note for the owner (optional)"
+          maxLength={500}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      )}
+      <button type="button" className="rq-button" disabled={create.isPending} onClick={ask}>
+        <Ticket size={18} strokeWidth={2} aria-hidden />
+        {joining ? "Ask for it too" : "Ask for this movie"}
+      </button>
+    </div>
+  );
 }
 
 function SeasonRow({ season }: { season: Season }) {
@@ -123,10 +179,15 @@ export default function TitlePage({ kind }: { kind: Kind }) {
             <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-secondary)" }}>{t.genres.join(", ")}</p>
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
-            <AvailabilityBadge availability={t.availability} long />
+            {t.availability === "none" && t.request ? (
+              <RequestedBadge mine={t.request_mine} long />
+            ) : (
+              <AvailabilityBadge availability={t.availability} long />
+            )}
             <p style={{ margin: 0, maxWidth: 520, fontSize: 14, lineHeight: 1.55, color: "var(--color-text-secondary)" }}>
               {whatNow(t)}
             </p>
+            {t.kind === "movie" && t.availability === "none" && !t.request_mine && <Ask title={t} />}
           </div>
         </div>
       </header>

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
-import { FileText, Home, LogOut, Server, Users } from "lucide-react";
+import { FileText, Home, LogOut, Server, Ticket, Users } from "lucide-react";
 import { BrandMark, Initials } from "@/components/Brand";
 import { applyTheme } from "@/theme";
 import { SIGN_IN_PATH, signOut } from "@/lib/auth";
@@ -8,6 +8,7 @@ import { useMe } from "@/lib/me";
 
 const links = [
   { to: "/", icon: Home, label: "Home", adminOnly: false },
+  { to: "/requests", icon: Ticket, label: "Requests", adminOnly: false },
   { to: "/people", icon: Users, label: "People", adminOnly: true },
   { to: "/system", icon: Server, label: "System", adminOnly: true },
   { to: "/logs", icon: FileText, label: "Logs", adminOnly: true },

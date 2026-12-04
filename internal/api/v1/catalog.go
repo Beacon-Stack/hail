@@ -7,7 +7,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/beacon-stack/requests/internal/api/middleware"
 	"github.com/beacon-stack/requests/internal/core/catalog"
+	"github.com/beacon-stack/requests/internal/core/requests"
 )
 
 type titleBody struct {
@@ -19,6 +21,8 @@ type titleBody struct {
 	PosterPath   string  `json:"poster_path,omitempty" doc:"TMDB image path"`
 	Rating       float64 `json:"rating,omitempty" doc:"TMDB score out of 10"`
 	Availability string  `json:"availability" enum:"none,added,partial,available" doc:"none: not in the library. added: in the library, nothing to watch yet. partial: some episodes. available: ready to watch"`
+	Request      string  `json:"request,omitempty" enum:"pending,processing,failed" doc:"Set when someone has asked for it and it is not here yet"`
+	RequestMine  bool    `json:"request_mine,omitempty" doc:"The caller is one of the people who asked"`
 }
 
 func toTitle(it catalog.Item) titleBody {
@@ -28,10 +32,42 @@ func toTitle(it catalog.Item) titleBody {
 	}
 }
 
-func toTitles(items []catalog.Item) []titleBody {
+// asked is the requests in progress, for marking titles.
+type asked map[catalog.Kind]map[int]requests.Open
+
+// openRequests loads what has been asked for, as the caller may see it.
+// Failing to load it leaves titles unmarked rather than failing a search.
+func openRequests(ctx context.Context, reqs *requests.Service) asked {
+	id, ok := middleware.IdentityFrom(ctx)
+	if !ok || reqs == nil {
+		return nil
+	}
+	open, err := reqs.OpenByTitle(ctx, id.User)
+	if err != nil {
+		return nil
+	}
+	return open
+}
+
+// mark says whether a title has been asked for. A requester who did not
+// ask learns only that it is on its way, not that handing it over failed.
+func (a asked) mark(kind catalog.Kind, tmdbID int) (status string, mine bool) {
+	o, ok := a[kind][tmdbID]
+	if !ok {
+		return "", false
+	}
+	if !o.Mine && o.Status == requests.StatusFailed {
+		return requests.StatusPending, false
+	}
+	return o.Status, o.Mine
+}
+
+func toTitles(items []catalog.Item, open asked) []titleBody {
 	out := make([]titleBody, 0, len(items))
 	for _, it := range items {
-		out = append(out, toTitle(it))
+		b := toTitle(it)
+		b.Request, b.RequestMine = open.mark(it.Kind, it.TMDBID)
+		out = append(out, b)
 	}
 	return out
 }
@@ -86,6 +122,8 @@ type titleDetailBody struct {
 	PosterPath     string       `json:"poster_path,omitempty" doc:"TMDB image path"`
 	Rating         float64      `json:"rating,omitempty" doc:"TMDB score out of 10"`
 	Availability   string       `json:"availability" enum:"none,added,partial,available"`
+	Request        string       `json:"request,omitempty" enum:"pending,processing,failed" doc:"Set when someone has asked for it and it is not here yet"`
+	RequestMine    bool         `json:"request_mine,omitempty" doc:"The caller is one of the people who asked"`
 	BackdropPath   string       `json:"backdrop_path,omitempty" doc:"TMDB image path"`
 	Genres         []string     `json:"genres"`
 	Cast           []castBody   `json:"cast"`
@@ -116,7 +154,7 @@ func catalogError(kind catalog.Kind, err error) error {
 
 // RegisterCatalogRoutes registers search, browsing and title pages. They
 // are open to everyone who is signed in.
-func RegisterCatalogRoutes(api huma.API, svc *catalog.Service) {
+func RegisterCatalogRoutes(api huma.API, svc *catalog.Service, reqs *requests.Service) {
 	huma.Register(api, ForEveryone(huma.Operation{
 		OperationID: "search-titles",
 		Method:      http.MethodGet,
@@ -127,7 +165,7 @@ func RegisterCatalogRoutes(api huma.API, svc *catalog.Service) {
 	}), func(ctx context.Context, in *searchInput) (*searchOutput, error) {
 		res := svc.Search(ctx, in.Query)
 		out := &searchOutput{}
-		out.Body.Results = toTitles(res.Items)
+		out.Body.Results = toTitles(res.Items, openRequests(ctx, reqs))
 		out.Body.Missing = make([]string, 0, len(res.Missing))
 		for _, k := range res.Missing {
 			out.Body.Missing = append(out.Body.Missing, string(k))
@@ -148,7 +186,7 @@ func RegisterCatalogRoutes(api huma.API, svc *catalog.Service) {
 			return nil, catalogError(kind, err)
 		}
 		out := &browseOutput{}
-		out.Body.Results = toTitles(items)
+		out.Body.Results = toTitles(items, openRequests(ctx, reqs))
 		return out, nil
 	})
 
@@ -169,6 +207,7 @@ func RegisterCatalogRoutes(api huma.API, svc *catalog.Service) {
 			if body.Genres == nil {
 				body.Genres = []string{}
 			}
+			body.Request, body.RequestMine = openRequests(ctx, reqs).mark(kind, d.TMDBID)
 			for _, c := range d.Cast {
 				body.Cast = append(body.Cast, castBody(c))
 			}

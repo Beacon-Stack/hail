@@ -14,6 +14,10 @@ export interface Title {
   poster_path?: string;
   rating?: number;
   availability: Availability;
+  /** Set when someone has asked for it and it is not here yet. */
+  request?: "pending" | "processing" | "failed";
+  /** The person looking is one of those who asked. */
+  request_mine?: boolean;
 }
 
 export interface Season {

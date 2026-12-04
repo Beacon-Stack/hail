@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Check, Clock, Film, Tv } from "lucide-react";
+import { Check, Clock, Film, Ticket, Tv } from "lucide-react";
 import { tmdbImage, titlePath, type Availability, type Title } from "@/api/catalog";
 
 const badge: Record<Exclude<Availability, "none">, { label: string; long: string; color: string }> = {
@@ -75,6 +75,31 @@ export function PosterImage({ path, title, kind }: { path?: string; title: strin
   );
 }
 
+/** "Someone has asked for this", for a title that is not in the library. */
+export function RequestedBadge({ mine, long = false }: { mine?: boolean; long?: boolean }) {
+  const color = "var(--color-accent)";
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        padding: long ? "4px 10px" : "2px 7px",
+        borderRadius: 999,
+        fontSize: long ? 13 : 11,
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+        color,
+        background: `color-mix(in srgb, ${color} 16%, var(--color-bg-base) 84%)`,
+        border: `1px solid color-mix(in srgb, ${color} 45%, transparent)`,
+      }}
+    >
+      <Ticket size={long ? 14 : 12} strokeWidth={2.25} aria-hidden />
+      {mine ? "You asked" : "Requested"}
+    </span>
+  );
+}
+
 /** A poster that leads to the title's page. */
 export default function TitleCard({ title }: { title: Title }) {
   const kindLabel = title.kind === "movie" ? "Movie" : "Show";
@@ -83,7 +108,11 @@ export default function TitleCard({ title }: { title: Title }) {
       <div style={{ position: "relative" }}>
         <PosterImage path={title.poster_path} title={title.title} kind={title.kind} />
         <div style={{ position: "absolute", left: 6, bottom: 6, right: 6, display: "flex" }}>
-          <AvailabilityBadge availability={title.availability} />
+          {title.availability === "none" && title.request ? (
+            <RequestedBadge mine={title.request_mine} />
+          ) : (
+            <AvailabilityBadge availability={title.availability} />
+          )}
         </div>
       </div>
       <div
