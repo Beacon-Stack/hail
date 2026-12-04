@@ -11,7 +11,7 @@ const testFixture = `
 server:
   port: 8686
 database:
-  path: "/tmp/requests-test.db"
+  path: "/tmp/hail-test.db"
 `
 
 func writeFixture(t *testing.T, dir, name, contents string) string {
@@ -43,15 +43,15 @@ func TestLoad_Defaults(t *testing.T) {
 func TestLoadFromEnv_Critical(t *testing.T) {
 	cfgPath := writeFixture(t, t.TempDir(), "config.yaml", "{}\n")
 
-	t.Setenv("REQUESTS_SERVER_HOST", "127.0.0.1")
-	t.Setenv("REQUESTS_SERVER_PORT", "9999")
-	t.Setenv("REQUESTS_DATABASE_PATH", "/tmp/env.db")
-	t.Setenv("REQUESTS_LOG_LEVEL", "debug")
-	t.Setenv("REQUESTS_LOG_FORMAT", "text")
-	t.Setenv("REQUESTS_AUTH_API_KEY", "env-key")
-	t.Setenv("REQUESTS_PLEX_SERVER", "attic")
-	t.Setenv("REQUESTS_PULSE_URL", "http://pulse:9696")
-	t.Setenv("REQUESTS_PULSE_API_KEY", "pulse-key")
+	t.Setenv("HAIL_SERVER_HOST", "127.0.0.1")
+	t.Setenv("HAIL_SERVER_PORT", "9999")
+	t.Setenv("HAIL_DATABASE_PATH", "/tmp/env.db")
+	t.Setenv("HAIL_LOG_LEVEL", "debug")
+	t.Setenv("HAIL_LOG_FORMAT", "text")
+	t.Setenv("HAIL_AUTH_API_KEY", "env-key")
+	t.Setenv("HAIL_PLEX_SERVER", "attic")
+	t.Setenv("HAIL_PULSE_URL", "http://pulse:9696")
+	t.Setenv("HAIL_PULSE_API_KEY", "pulse-key")
 
 	cfg, err := Load(cfgPath)
 	if err != nil {
@@ -62,15 +62,15 @@ func TestLoadFromEnv_Critical(t *testing.T) {
 		name      string
 		got, want any
 	}{
-		{"REQUESTS_SERVER_HOST", cfg.Server.Host, "127.0.0.1"},
-		{"REQUESTS_SERVER_PORT", cfg.Server.Port, 9999},
-		{"REQUESTS_DATABASE_PATH", cfg.Database.Path, "/tmp/env.db"},
-		{"REQUESTS_LOG_LEVEL", cfg.Log.Level, "debug"},
-		{"REQUESTS_LOG_FORMAT", cfg.Log.Format, "text"},
-		{"REQUESTS_AUTH_API_KEY", cfg.Auth.APIKey.Value(), "env-key"},
-		{"REQUESTS_PLEX_SERVER", cfg.Plex.Server, "attic"},
-		{"REQUESTS_PULSE_URL", cfg.Pulse.URL, "http://pulse:9696"},
-		{"REQUESTS_PULSE_API_KEY", cfg.Pulse.APIKey.Value(), "pulse-key"},
+		{"HAIL_SERVER_HOST", cfg.Server.Host, "127.0.0.1"},
+		{"HAIL_SERVER_PORT", cfg.Server.Port, 9999},
+		{"HAIL_DATABASE_PATH", cfg.Database.Path, "/tmp/env.db"},
+		{"HAIL_LOG_LEVEL", cfg.Log.Level, "debug"},
+		{"HAIL_LOG_FORMAT", cfg.Log.Format, "text"},
+		{"HAIL_AUTH_API_KEY", cfg.Auth.APIKey.Value(), "env-key"},
+		{"HAIL_PLEX_SERVER", cfg.Plex.Server, "attic"},
+		{"HAIL_PULSE_URL", cfg.Pulse.URL, "http://pulse:9696"},
+		{"HAIL_PULSE_API_KEY", cfg.Pulse.APIKey.Value(), "pulse-key"},
 	}
 	for _, c := range checks {
 		if !reflect.DeepEqual(c.got, c.want) {
@@ -84,8 +84,8 @@ func TestLoad_ReadsDatabasePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := cfg.Database.Path; got != "/tmp/requests-test.db" {
-		t.Fatalf("Database.Path = %q; want /tmp/requests-test.db", got)
+	if got := cfg.Database.Path; got != "/tmp/hail-test.db" {
+		t.Fatalf("Database.Path = %q; want /tmp/hail-test.db", got)
 	}
 }
 
@@ -94,8 +94,8 @@ func TestLoad_PulseAPIKeyFileOverridesInlineKey(t *testing.T) {
 	cfgPath := writeFixture(t, dir, "config.yaml", testFixture)
 	keyFile := writeFixture(t, dir, "pulse.txt", "secret-key\n")
 
-	t.Setenv("REQUESTS_PULSE_API_KEY", "inline-loses")
-	t.Setenv("REQUESTS_PULSE_API_KEY_FILE", keyFile)
+	t.Setenv("HAIL_PULSE_API_KEY", "inline-loses")
+	t.Setenv("HAIL_PULSE_API_KEY_FILE", keyFile)
 
 	cfg, err := Load(cfgPath)
 	if err != nil {
@@ -108,14 +108,14 @@ func TestLoad_PulseAPIKeyFileOverridesInlineKey(t *testing.T) {
 
 func TestLoad_InvalidPulseAPIKeyFilePath_Errors(t *testing.T) {
 	cfgPath := writeFixture(t, t.TempDir(), "config.yaml", testFixture)
-	t.Setenv("REQUESTS_PULSE_API_KEY_FILE", "/nonexistent/pulse-api-key")
+	t.Setenv("HAIL_PULSE_API_KEY_FILE", "/nonexistent/pulse-api-key")
 	if _, err := Load(cfgPath); err == nil {
 		t.Fatal("expected error when pulse api_key_file path is invalid")
 	}
 }
 
 // The proxy and host lists must reach the config from both config.yaml and
-// the environment (comma-separated). If REQUESTS_SERVER_TRUSTED_PROXIES were
+// the environment (comma-separated). If HAIL_SERVER_TRUSTED_PROXIES were
 // silently dropped, a proxy without forwarding headers would make every
 // visitor look local.
 func TestLoad_TrustedProxiesAndAllowedHosts(t *testing.T) {
@@ -123,7 +123,7 @@ func TestLoad_TrustedProxiesAndAllowedHosts(t *testing.T) {
 	cfg, err := Load(writeFixture(t, dir, "config.yaml", `
 server:
   trusted_proxies: ["172.18.0.0/16"]
-  allowed_hosts: ["requests.home.example.com"]
+  allowed_hosts: ["hail.home.example.com"]
 `))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -131,21 +131,21 @@ server:
 	if got := cfg.Server.TrustedProxies; len(got) != 1 || got[0] != "172.18.0.0/16" {
 		t.Fatalf("yaml trusted_proxies = %q", got)
 	}
-	if got := cfg.Server.AllowedHosts; len(got) != 1 || got[0] != "requests.home.example.com" {
+	if got := cfg.Server.AllowedHosts; len(got) != 1 || got[0] != "hail.home.example.com" {
 		t.Fatalf("yaml allowed_hosts = %q", got)
 	}
 
-	t.Setenv("REQUESTS_SERVER_TRUSTED_PROXIES", "10.0.0.2,172.19.0.0/16")
-	t.Setenv("REQUESTS_SERVER_ALLOWED_HOSTS", "a.example.com")
+	t.Setenv("HAIL_SERVER_TRUSTED_PROXIES", "10.0.0.2,172.19.0.0/16")
+	t.Setenv("HAIL_SERVER_ALLOWED_HOSTS", "a.example.com")
 	cfg, err = Load(writeFixture(t, dir, "plain.yaml", testFixture))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if got := cfg.Server.TrustedProxies; len(got) != 2 || got[0] != "10.0.0.2" || got[1] != "172.19.0.0/16" {
-		t.Fatalf("REQUESTS_SERVER_TRUSTED_PROXIES = %q, want [10.0.0.2 172.19.0.0/16]", got)
+		t.Fatalf("HAIL_SERVER_TRUSTED_PROXIES = %q, want [10.0.0.2 172.19.0.0/16]", got)
 	}
 	if got := cfg.Server.AllowedHosts; len(got) != 1 || got[0] != "a.example.com" {
-		t.Fatalf("REQUESTS_SERVER_ALLOWED_HOSTS = %q", got)
+		t.Fatalf("HAIL_SERVER_ALLOWED_HOSTS = %q", got)
 	}
 }
 

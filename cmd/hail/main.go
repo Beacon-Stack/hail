@@ -1,4 +1,4 @@
-// Command requests runs Requests, where the people who watch a Beacon
+// Command hail runs Hail, where the people who watch a Beacon
 // library ask for movies and shows.
 package main
 
@@ -21,18 +21,18 @@ import (
 	"github.com/beacon-stack/pulse/pkg/log/plugins/file"
 	"github.com/beacon-stack/pulse/pkg/log/plugins/loki"
 
-	"github.com/beacon-stack/requests/internal/api"
-	"github.com/beacon-stack/requests/internal/api/middleware"
-	"github.com/beacon-stack/requests/internal/api/ws"
-	"github.com/beacon-stack/requests/internal/config"
-	"github.com/beacon-stack/requests/internal/core/catalog"
-	"github.com/beacon-stack/requests/internal/core/requests"
-	"github.com/beacon-stack/requests/internal/core/users"
-	"github.com/beacon-stack/requests/internal/db"
-	"github.com/beacon-stack/requests/internal/events"
-	"github.com/beacon-stack/requests/internal/pulse"
-	"github.com/beacon-stack/requests/internal/version"
-	"github.com/beacon-stack/requests/web"
+	"github.com/beacon-stack/hail/internal/api"
+	"github.com/beacon-stack/hail/internal/api/middleware"
+	"github.com/beacon-stack/hail/internal/api/ws"
+	"github.com/beacon-stack/hail/internal/config"
+	"github.com/beacon-stack/hail/internal/core/catalog"
+	"github.com/beacon-stack/hail/internal/core/requests"
+	"github.com/beacon-stack/hail/internal/core/users"
+	"github.com/beacon-stack/hail/internal/db"
+	"github.com/beacon-stack/hail/internal/events"
+	"github.com/beacon-stack/hail/internal/pulse"
+	"github.com/beacon-stack/hail/internal/version"
+	"github.com/beacon-stack/hail/web"
 )
 
 func main() {
@@ -101,7 +101,7 @@ func run() error {
 	// network. Nobody is let in for being local.
 	authNetwork, err := middleware.ParseNetworkTrust(cfg.Server.TrustedProxies, cfg.Server.AllowedHosts)
 	if err != nil {
-		return fmt.Errorf("invalid server setting (config.yaml or REQUESTS_SERVER_*): %w", err)
+		return fmt.Errorf("invalid server setting (config.yaml or HAIL_SERVER_*): %w", err)
 	}
 
 	logger.Info(version.DisplayName+" starting",

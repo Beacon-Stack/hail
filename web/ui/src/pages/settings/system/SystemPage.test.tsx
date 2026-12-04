@@ -5,15 +5,15 @@ import SystemPage, { formatUptime, pulseSummary } from "./SystemPage";
 import type { SystemStatus } from "@/api/system";
 
 const base: SystemStatus = {
-  app_name: "Requests",
+  app_name: "Hail",
   version: "1.2.3",
   build_time: "2026-01-01T00:00:00Z",
   go_version: "go1.25",
   start_time: "2026-01-01T00:00:00Z",
   uptime_seconds: 3725,
-  db_path: "/config/requests.db",
+  db_path: "/config/hail.db",
   config_file: "",
-  pulse: { state: "connected", url: "http://pulse:9696", service_id: "abc", advertise_url: "http://requests:8686" },
+  pulse: { state: "connected", url: "http://pulse:9696", service_id: "abc", advertise_url: "http://hail:8686" },
 };
 
 function renderWith(status: SystemStatus | { status: number }) {
@@ -50,11 +50,11 @@ describe("pulseSummary", () => {
     expect(pulseSummary({ state: "connected", url: "http://p" }).tone).toBe("ok");
     expect(pulseSummary({ state: "connecting", url: "http://p" }).tone).toBe("warn");
     expect(pulseSummary({ state: "failed", url: "http://p", error: "x" }).tone).toBe("bad");
-    expect(pulseSummary({ state: "disabled", url: "" }).detail).toContain("REQUESTS_PULSE_URL");
+    expect(pulseSummary({ state: "disabled", url: "" }).detail).toContain("HAIL_PULSE_URL");
     // URL set but no key: the missing piece is the key, not the URL.
     const noKey = pulseSummary({ state: "disabled", url: "http://p" }).detail;
-    expect(noKey).toContain("REQUESTS_PULSE_API_KEY");
-    expect(noKey).not.toContain("REQUESTS_PULSE_URL");
+    expect(noKey).toContain("HAIL_PULSE_API_KEY");
+    expect(noKey).not.toContain("HAIL_PULSE_URL");
   });
 });
 
@@ -62,7 +62,7 @@ describe("SystemPage", () => {
   it("shows the connection and version", async () => {
     renderWith(base);
     expect(await screen.findByText("Connected")).toBeInTheDocument();
-    expect(screen.getByText("http://requests:8686")).toBeInTheDocument();
+    expect(screen.getByText("http://hail:8686")).toBeInTheDocument();
     expect(screen.getByText("1h 2m")).toBeInTheDocument();
     expect(screen.getByText(/None \(defaults and environment variables\)/)).toBeInTheDocument();
   });

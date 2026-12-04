@@ -13,7 +13,7 @@
 .playwright-mcp/
 
 # Build output
-/requests
+/hail
 bin/
 dist/
 tmp/

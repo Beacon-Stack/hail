@@ -14,7 +14,7 @@ import (
 
 	"github.com/beacon-stack/pulse/pkg/secretfile"
 
-	"github.com/beacon-stack/requests/internal/version"
+	"github.com/beacon-stack/hail/internal/version"
 )
 
 // Defaults applied when neither config.yaml nor the environment sets a value.
@@ -29,8 +29,8 @@ const (
 // If cfgFile is empty, the following paths are searched in order:
 //
 //	/config/config.yaml              (Docker volume mount)
-//	$HOME/.config/requests/config.yaml
-//	/etc/requests/config.yaml
+//	$HOME/.config/hail/config.yaml
+//	/etc/hail/config.yaml
 //	./config.yaml
 //
 // A missing config file is not an error: defaults and environment
@@ -44,7 +44,7 @@ func Load(cfgFile string) (*Config, error) {
 	// Every key that can come from the environment needs a SetDefault (or
 	// an explicit BindEnv below). Viper's AutomaticEnv only sees keys it
 	// already knows about, so a key missing here silently ignores its
-	// REQUESTS_* variable. TestLoadFromEnv_Critical guards this.
+	// HAIL_* variable. TestLoadFromEnv_Critical guards this.
 	v.SetDefault("server.host", DefaultHost)
 	v.SetDefault("server.port", DefaultPort)
 	v.SetDefault("server.trusted_proxies", []string{})
@@ -105,7 +105,7 @@ func Load(cfgFile string) (*Config, error) {
 	}
 
 	// Default database path: /config when it exists (Docker volume),
-	// otherwise ~/.config/requests/ (bare metal).
+	// otherwise ~/.config/hail/ (bare metal).
 	if cfg.Database.Path == "" {
 		dbFile := name + ".db"
 		if info, err := os.Stat("/config"); err == nil && info.IsDir() {

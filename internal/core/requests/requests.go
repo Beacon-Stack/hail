@@ -17,9 +17,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/beacon-stack/requests/internal/core/catalog"
-	"github.com/beacon-stack/requests/internal/core/users"
-	dbgen "github.com/beacon-stack/requests/internal/db/generated"
+	"github.com/beacon-stack/hail/internal/core/catalog"
+	"github.com/beacon-stack/hail/internal/core/users"
+	dbgen "github.com/beacon-stack/hail/internal/db/generated"
 )
 
 // Statuses.

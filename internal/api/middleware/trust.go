@@ -11,7 +11,7 @@ import (
 // NetworkTrust is server-side configuration (not user-editable from the UI)
 // that decides when the no-login "local address" bypass may apply.
 type NetworkTrust struct {
-	// TrustedProxies are reverse proxies in front of Requests. A request whose
+	// TrustedProxies are reverse proxies in front of Hail. A request whose
 	// direct peer is one of them must say who the real client is
 	// (X-Forwarded-For and friends); if it doesn't, the client is treated
 	// as remote, because a proxy that forwards internet traffic without
@@ -19,7 +19,7 @@ type NetworkTrust struct {
 	TrustedProxies []netip.Prefix
 	// AllowedHosts are extra Host names (besides IPs, localhost, single-
 	// label names and private suffixes) under which the local bypass may
-	// apply, for example "requests.home.example.com" on split-horizon DNS.
+	// apply, for example "hail.home.example.com" on split-horizon DNS.
 	AllowedHosts []string
 }
 
@@ -67,7 +67,7 @@ func (t NetworkTrust) isTrustedProxy(ip netip.Addr) bool {
 
 // localBypassAllowed reports whether r may use the no-login local bypass:
 // the client must be on a local address (see clientIsLocalWith), and the
-// browser must have addressed Requests by a name nobody on the internet can
+// browser must have addressed Hail by a name nobody on the internet can
 // point at a LAN IP (see hostAllowsLocal).
 func (t NetworkTrust) localBypassAllowed(r *http.Request) bool {
 	return hostAllowsLocal(r.Host, t.AllowedHosts) && clientIsLocalWith(r, t)

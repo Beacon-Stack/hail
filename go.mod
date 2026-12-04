@@ -1,4 +1,4 @@
-module github.com/beacon-stack/requests
+module github.com/beacon-stack/hail
 
 go 1.25.0
 

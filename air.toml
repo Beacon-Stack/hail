@@ -1,4 +1,4 @@
-# Air hot-reload configuration for Requests development.
+# Air hot-reload configuration for Hail development.
 # Install: go install github.com/air-verse/air@latest
 # Run: make dev
 
@@ -6,8 +6,8 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  bin = "./tmp/requests"
-  cmd = "go build -o ./tmp/requests ./cmd/requests"
+  bin = "./tmp/hail"
+  cmd = "go build -o ./tmp/hail ./cmd/hail"
   delay = 1000
   exclude_dir = ["bin", "tmp", "web/ui", "vendor"]
   exclude_regex = ["_test\\.go$"]

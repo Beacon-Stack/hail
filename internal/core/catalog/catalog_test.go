@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/beacon-stack/requests/internal/core/catalog"
-	"github.com/beacon-stack/requests/internal/core/catalogtest"
+	"github.com/beacon-stack/hail/internal/core/catalog"
+	"github.com/beacon-stack/hail/internal/core/catalogtest"
 )
 
 var (

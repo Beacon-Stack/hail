@@ -1,10 +1,10 @@
-// Package config loads Requests's configuration from config.yaml and
-// REQUESTS_* environment variables.
+// Package config loads Hail's configuration from config.yaml and
+// HAIL_* environment variables.
 package config
 
 // Config holds all application configuration.
 // Values are loaded from config.yaml and can be overridden by
-// REQUESTS_* environment variables (e.g. REQUESTS_SERVER_PORT=8686).
+// HAIL_* environment variables (e.g. HAIL_SERVER_PORT=8686).
 type Config struct {
 	Server   ServerConfig   `mapstructure:"server"`
 	Database DatabaseConfig `mapstructure:"database"`
@@ -22,7 +22,7 @@ type Config struct {
 type ServerConfig struct {
 	Host string `mapstructure:"host"`
 	Port int    `mapstructure:"port"`
-	// TrustedProxies are reverse proxies in front of Requests, as IPs or
+	// TrustedProxies are reverse proxies in front of Hail, as IPs or
 	// CIDRs. A request from one of them must carry X-Forwarded-For (or a
 	// similar header) naming the real client; without it, the client is
 	// treated as remote.

@@ -26,15 +26,15 @@ import (
 	beaconlog "github.com/beacon-stack/pulse/pkg/log"
 	"github.com/coder/websocket"
 
-	"github.com/beacon-stack/requests/internal/api/middleware"
-	"github.com/beacon-stack/requests/internal/api/ws"
-	"github.com/beacon-stack/requests/internal/config"
-	"github.com/beacon-stack/requests/internal/core/catalog"
-	"github.com/beacon-stack/requests/internal/core/catalogtest"
-	"github.com/beacon-stack/requests/internal/core/plexidtest"
-	"github.com/beacon-stack/requests/internal/core/requests"
-	"github.com/beacon-stack/requests/internal/core/users"
-	"github.com/beacon-stack/requests/internal/testutil"
+	"github.com/beacon-stack/hail/internal/api/middleware"
+	"github.com/beacon-stack/hail/internal/api/ws"
+	"github.com/beacon-stack/hail/internal/config"
+	"github.com/beacon-stack/hail/internal/core/catalog"
+	"github.com/beacon-stack/hail/internal/core/catalogtest"
+	"github.com/beacon-stack/hail/internal/core/plexidtest"
+	"github.com/beacon-stack/hail/internal/core/requests"
+	"github.com/beacon-stack/hail/internal/core/users"
+	"github.com/beacon-stack/hail/internal/testutil"
 )
 
 const (
@@ -97,7 +97,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	plex.Add(samToken, plexidtest.Person{ID: 2, Name: "Sam", SharedWith: []string{"home"}})
 	plex.Add(rexToken, plexidtest.Person{ID: 3, Name: "Rex", Owns: []string{"rex-own"}})
 
-	_, logSystem := beaconlog.New(beaconlog.Config{Service: "requests", Level: "error", Format: "json"})
+	_, logSystem := beaconlog.New(beaconlog.Config{Service: "hail", Level: "error", Format: "json"})
 	t.Cleanup(func() { logSystem.Close(context.Background()) })
 	prism := catalogtest.Prism(t,
 		catalogtest.Title{TMDBID: 438631, Title: "Dune", Year: 2021},
@@ -111,12 +111,12 @@ func newTestEnv(t *testing.T) *testEnv {
 	dir := t.TempDir()
 	h := NewRouter(RouterConfig{
 		APIKey:     config.Secret(testAPIKey),
-		Users:      users.New(database, users.Options{PlexURL: plex.URL, Product: "Beacon Requests"}, logger),
+		Users:      users.New(database, users.Options{PlexURL: plex.URL, Product: "Beacon Hail"}, logger),
 		Catalog:    cat,
 		Requests:   requests.New(database, cat, logger),
 		Logger:     logger,
 		StartTime:  time.Now(),
-		DBPath:     filepath.Join(dir, "requests.db"),
+		DBPath:     filepath.Join(dir, "hail.db"),
 		ConfigFile: filepath.Join(dir, "config.yaml"),
 		WSHub:      ws.NewHub(logger),
 		LogSystem:  logSystem,
@@ -328,7 +328,7 @@ func TestSignIn_ThroughTheRouter(t *testing.T) {
 	// Nor through a public name that points at the app's local address
 	// (DNS rebinding): the browser is local, the name it used is not.
 	rebind := e.browser()
-	rebind.header["Host"] = "requests.evil.example"
+	rebind.header["Host"] = "hail.evil.example"
 	if body := rebind.signIn(oliveToken); !strings.Contains(body, `"status":"refused"`) || !strings.Contains(body, "same network") {
 		t.Fatalf("first setup under a public host name = %s", body)
 	}

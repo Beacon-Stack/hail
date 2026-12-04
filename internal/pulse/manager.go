@@ -10,7 +10,7 @@ import (
 
 	"github.com/beacon-stack/pulse/pkg/sdk"
 
-	"github.com/beacon-stack/requests/internal/config"
+	"github.com/beacon-stack/hail/internal/config"
 )
 
 // Connection states reported by Manager.Status.
@@ -25,14 +25,14 @@ const (
 type Status struct {
 	State        string `json:"state" enum:"disabled,connecting,connected,failed" doc:"Connection state"`
 	URL          string `json:"url" doc:"Configured Pulse address; empty when not configured"`
-	ServiceID    string `json:"service_id,omitempty" doc:"ID Pulse assigned to this Requests instance"`
-	AdvertiseURL string `json:"advertise_url,omitempty" doc:"Address Requests told Pulse it can be reached at"`
+	ServiceID    string `json:"service_id,omitempty" doc:"ID Pulse assigned to this Hail instance"`
+	AdvertiseURL string `json:"advertise_url,omitempty" doc:"Address Hail told Pulse it can be reached at"`
 	Error        string `json:"error,omitempty" doc:"Why registration failed"`
 }
 
 // Manager registers with Pulse in the background so a slow or absent
-// Pulse never delays Requests's own HTTP server. Registration retries for
-// about two minutes; Pulse probes Requests's /health during that time, so
+// Pulse never delays Hail's own HTTP server. Registration retries for
+// about two minutes; Pulse probes Hail's /health during that time, so
 // the server has to be up already.
 type Manager struct {
 	mu     sync.Mutex
@@ -97,7 +97,7 @@ func (m *Manager) Status() Status {
 	return m.status
 }
 
-// Integration returns the registered integration, or nil while Requests is
+// Integration returns the registered integration, or nil while Hail is
 // not connected to Pulse.
 func (m *Manager) Integration() *Integration {
 	if m == nil {

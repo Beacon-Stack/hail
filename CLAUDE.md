@@ -1,20 +1,22 @@
-# Requests: notes for Claude Code
+# Hail: notes for Claude Code
 
-Requests is where the people who watch a Beacon library ask for movies and
+Hail is where the people who watch a Beacon library ask for movies and
 shows. It is the only Beacon app meant for people who are not its owner,
 and the one most likely to be reachable from the internet. Registered with
 Pulse as type `request-manager`. Port 8686. The plan is
 `../plans/requests-app.md`; sign-in, search, movie and show requests are built;
 notifications are not.
 
-"Requests" is a working name. It lives in one constant,
-`internal/version/version.go`, plus the module path, the `REQUESTS_` env
-prefix and the image name.
+The app was called "requests" while it was being built; the plan file
+and the Pulse capability (`requests`) keep that word, and so does
+anything about the things people ask for (`internal/core/requests`, the
+Requests page). The app's own name is in `internal/version/version.go`,
+the module path, the `HAIL_` env prefix and the image name.
 
 ## Working here
 
 - Work on a branch and merge through a pull request. Never commit to `main`.
-- `gh` commands target `Beacon-Stack/requests`.
+- `gh` commands target `Beacon-Stack/hail`.
 - `make check` before pushing: lint, Go tests, frontend type-check and tests.
 - Comments say what the code does and why, not how it got that way;
   history belongs in the commit message.
@@ -32,9 +34,9 @@ prefix and the image name.
 ## Layout
 
 ```
-cmd/requests/             entry point and wiring
+cmd/hail/             entry point and wiring
 internal/api/             router, middleware (who is asking), v1 handlers, ws hub
-internal/config/          Viper config (REQUESTS_* env vars)
+internal/config/          Viper config (HAIL_* env vars)
 internal/db/              SQLite open, goose migrations, sqlc queries
 internal/pulse/           Pulse registration
 internal/events/          in-process event bus
@@ -77,7 +79,7 @@ the test.
   a local host name, can claim the app. Without this the first stranger
   to find a fresh install would own it.
 - A sign-in in progress belongs to the browser that started it (the
-  `requests_signin` cookie holds its secret); knowing the pin is not
+  `hail_signin` cookie holds its secret); knowing the pin is not
   enough.
 - **No Plex token is stored or returned**, and the session cookie's value
   is stored only as a hash (`TestNothingSecretIsStored`,

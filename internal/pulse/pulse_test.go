@@ -16,12 +16,12 @@ import (
 
 	"github.com/beacon-stack/pulse/pkg/sdk"
 
-	"github.com/beacon-stack/requests/internal/config"
+	"github.com/beacon-stack/hail/internal/config"
 )
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-// fakePulse records what Requests sends when it registers.
+// fakePulse records what Hail sends when it registers.
 type fakePulse struct {
 	mu       sync.Mutex
 	body     map[string]any
@@ -38,20 +38,20 @@ func (f *fakePulse) handler() http.Handler {
 		f.apiKey = r.Header.Get("X-Api-Key")
 		_ = json.NewDecoder(r.Body).Decode(&f.body)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(sdk.Service{ID: "svc-123", Name: "requests", Type: ServiceType})
+		_ = json.NewEncoder(w).Encode(sdk.Service{ID: "svc-123", Name: "hail", Type: ServiceType})
 	})
 	return mux
 }
 
 // The registration payload is a contract with Pulse and with every app
-// that discovers Requests through it.
+// that discovers Hail through it.
 func TestNew_RegistersAsRequestManager(t *testing.T) {
 	fake := &fakePulse{}
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
-	t.Setenv("ADVERTISE_HOST", "requests.lan")
+	t.Setenv("ADVERTISE_HOST", "hail.lan")
 
-	integ, err := New(config.PulseConfig{URL: srv.URL, APIKey: "pulse-key"}, "0.0.0.0", 8686, "requests-own-key", discardLogger())
+	integ, err := New(config.PulseConfig{URL: srv.URL, APIKey: "pulse-key"}, "0.0.0.0", 8686, "hail-own-key", discardLogger())
 	if err != nil || integ == nil {
 		t.Fatalf("New = %v, %v; want an integration", integ, err)
 	}
@@ -63,11 +63,11 @@ func TestNew_RegistersAsRequestManager(t *testing.T) {
 		t.Errorf("X-Api-Key sent to Pulse = %q; want pulse-key", fake.apiKey)
 	}
 	want := map[string]any{
-		"name":       "requests",
+		"name":       "hail",
 		"type":       "request-manager",
-		"api_url":    "http://requests.lan:8686",
-		"health_url": "http://requests.lan:8686/health",
-		"api_key":    "requests-own-key",
+		"api_url":    "http://hail.lan:8686",
+		"health_url": "http://hail.lan:8686/health",
+		"api_key":    "hail-own-key",
 	}
 	for k, v := range want {
 		if fake.body[k] != v {
@@ -76,7 +76,7 @@ func TestNew_RegistersAsRequestManager(t *testing.T) {
 	}
 	caps, _ := fake.body["capabilities"].([]any)
 	if len(caps) != 1 || caps[0] != CapabilityRequests {
-		// content:movies and content:tv are how Requests finds Prism and
+		// content:movies and content:tv are how Hail finds Prism and
 		// Pilot; declaring them would make it find itself.
 		t.Errorf("capabilities = %v; want only %q", caps, CapabilityRequests)
 	}

@@ -1,12 +1,12 @@
-# Requests
+# Hail
 
-Where the people who watch your library ask for movies and shows. Part of
-the Beacon media stack.
+Where the people who watch your library ask for movies and shows: they
+hail it, the owner approves, and it arrives. Part of the Beacon media
+stack.
 
 > **Status: early development.** Signing in, searching and asking for
 > movies and shows work. Telling people when something is ready is not
-> built yet. "Requests" is a working
-> name.
+> built yet.
 
 ## What it does today
 
@@ -59,16 +59,16 @@ Requests go to the library in Prism (movies) or Pilot (shows) and that
 library's default quality profile. Each must have exactly one library
 for now.
 
-If your Plex account owns more than one server, set `REQUESTS_PLEX_SERVER`
+If your Plex account owns more than one server, set `HAIL_PLEX_SERVER`
 to the name of the one to use before signing in.
 
 After that, anyone you have shared the server with in Plex can sign in,
 from anywhere the app is reachable. To put it on the internet, put it
-behind a reverse proxy with HTTPS and set `REQUESTS_SERVER_TRUSTED_PROXIES`
+behind a reverse proxy with HTTPS and set `HAIL_SERVER_TRUSTED_PROXIES`
 to the proxy's address.
 
 Settings can come from `config.yaml` (see `config.example.yaml`) or from
-`REQUESTS_*` environment variables.
+`HAIL_*` environment variables.
 
 ## What it keeps
 
@@ -100,7 +100,7 @@ Interactive docs are at `/api/docs` (admins). Scripts send the API key
 
 ```sh
 make web      # build the frontend into web/static
-make build    # bin/requests
+make build    # bin/hail
 make check    # lint, Go tests, frontend type-check and tests
 ```
 
