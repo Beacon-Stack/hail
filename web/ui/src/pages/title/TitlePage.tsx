@@ -84,7 +84,7 @@ function Ask({ title }: { title: TitleDetail }) {
           type="text"
           className="rq-input"
           aria-label="A note for the owner (optional)"
-          placeholder="A note for the owner (optional)"
+          placeholder="Add a note (optional)"
           maxLength={500}
           value={note}
           onChange={(e) => setNote(e.target.value)}
