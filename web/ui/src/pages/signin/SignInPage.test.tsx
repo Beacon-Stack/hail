@@ -44,6 +44,23 @@ afterEach(() => {
 
 const notSignedIn = () => json({ signed_in: false, set_up: true, plex_server: "nas" });
 
+/**
+ * Lets the page poll until check passes. The poll starts only once the
+ * start request has answered, which on a slow machine is after the click
+ * returns, so one tick of the clock is not always enough.
+ */
+async function polled(check: () => void) {
+  for (let tries = 0; ; tries++) {
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+    try {
+      check();
+      return;
+    } catch (err) {
+      if (tries >= 5) throw err;
+    }
+  }
+}
+
 describe("SignInPage", () => {
   it("opens Plex, waits, and goes where the person was headed once approved", async () => {
     let approved = false;
@@ -63,8 +80,7 @@ describe("SignInPage", () => {
     expect(assign).not.toHaveBeenCalled();
 
     approved = true;
-    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
-    expect(assign).toHaveBeenCalledWith("/people");
+    await polled(() => expect(assign).toHaveBeenCalledWith("/people"));
     expect(popup.close).toHaveBeenCalled();
   });
 
@@ -77,9 +93,7 @@ describe("SignInPage", () => {
     });
     render(<SignInPage />);
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole("button", { name: "Sign in with Plex" }));
-    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("does not have access to nas");
+    await polled(() => expect(screen.getByRole("alert")).toHaveTextContent("does not have access to nas"));
     expect(screen.getByRole("button", { name: "Try again with Plex" })).toBeEnabled();
     expect(assign).not.toHaveBeenCalled();
   });
