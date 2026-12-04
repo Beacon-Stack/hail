@@ -1,0 +1,29 @@
+# Release image built by GoReleaser (.goreleaser.yaml `dockers:` section).
+# GoReleaser's docker build context contains only the prebuilt binary; the
+# frontend is already embedded via go:embed by the `before:` hook that runs
+# `npm run build` ahead of the Go build. The full multi-stage build for
+# CI/main-branch images lives in docker/Dockerfile.
+FROM alpine:3.21
+
+# ca-certificates: HTTPS to a media server reached over TLS.
+# tzdata: correct local times in the UI.
+RUN apk add --no-cache ca-certificates tzdata && \
+    adduser -D -u 1000 requests
+
+COPY requests /usr/local/bin/requests
+
+# Beacon-stack-shaped defaults: override in the container's `environment:`
+# block for standalone use.
+ENV REQUESTS_DATABASE_PATH=/config/requests.db \
+    REQUESTS_PULSE_URL=http://pulse:9696 \
+    REQUESTS_LOG_LEVEL=info \
+    TZ=UTC
+
+# /config holds the database and settings.
+VOLUME ["/config"]
+
+EXPOSE 8686
+
+USER requests
+
+ENTRYPOINT ["/usr/local/bin/requests"]
