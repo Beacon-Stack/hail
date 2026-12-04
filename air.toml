@@ -1,0 +1,21 @@
+# Air hot-reload configuration for Requests development.
+# Install: go install github.com/air-verse/air@latest
+# Run: make dev
+
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  bin = "./tmp/requests"
+  cmd = "go build -o ./tmp/requests ./cmd/requests"
+  delay = 1000
+  exclude_dir = ["bin", "tmp", "web/ui", "vendor"]
+  exclude_regex = ["_test\\.go$"]
+  include_ext = ["go", "sql", "yaml"]
+  kill_delay = "1s"
+
+[log]
+  time = false
+
+[misc]
+  clean_on_exit = true

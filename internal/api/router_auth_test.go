@@ -1,0 +1,425 @@
+package api
+
+// The rules this app must never break, tested through the real router.
+// It is the one Beacon app meant for people who are not its owner, so:
+//
+//   - nothing but /health, the sign-in routes and the page itself answers
+//     someone who has not signed in, wherever they are;
+//   - a requester cannot do an admin's things;
+//   - no answer carries a Plex token.
+//
+// If one of these fails, fix the router or the middleware, not the test.
+// When you add an endpoint, add it to adminEndpoints or everyoneEndpoints.
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	beaconlog "github.com/beacon-stack/pulse/pkg/log"
+	"github.com/coder/websocket"
+
+	"github.com/beacon-stack/requests/internal/api/middleware"
+	"github.com/beacon-stack/requests/internal/api/ws"
+	"github.com/beacon-stack/requests/internal/config"
+	"github.com/beacon-stack/requests/internal/core/plexidtest"
+	"github.com/beacon-stack/requests/internal/core/users"
+	"github.com/beacon-stack/requests/internal/testutil"
+)
+
+const (
+	testAPIKey = "f00dfacef00dfacef00dfacef00dfacef00dfacef00dfacef00dfacef00dface"
+
+	// Olive owns the Plex server; Sam has been given access; Rex has not.
+	oliveToken = "plex-token-olive"
+	samToken   = "plex-token-sam"
+	rexToken   = "plex-token-rex"
+)
+
+type endpoint struct{ method, path, body string }
+
+// adminEndpoints answer an admin and the API key only.
+var adminEndpoints = []endpoint{
+	{"GET", "/api/v1/system/status", ""},
+	{"GET", "/api/v1/system/apikey", ""},
+	{"GET", "/api/v1/system/logs", ""},
+	{"GET", "/api/v1/people", ""},
+	{"PATCH", "/api/v1/people/someone", `{"blocked":true}`},
+}
+
+// everyoneEndpoints answer any signed-in person.
+var everyoneEndpoints = []endpoint{}
+
+// otherProtected need a sign-in but are not JSON operations.
+var otherProtected = []endpoint{
+	{"GET", "/api/docs", ""},
+	{"GET", "/api/openapi.json", ""},
+	{"GET", "/api/v1/ws", ""},
+	{"GET", "/api/v1/no-such-route", ""},
+	{"POST", "/api/v1/auth/no-such-route", ""},
+}
+
+type testEnv struct {
+	t    *testing.T
+	srv  *httptest.Server
+	plex *plexidtest.Server
+}
+
+func newTestEnv(t *testing.T) *testEnv {
+	t.Helper()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	plex := plexidtest.New(t)
+	plex.Add(oliveToken, plexidtest.Person{ID: 1, Name: "Olive", Owns: []string{"home"}})
+	plex.Add(samToken, plexidtest.Person{ID: 2, Name: "Sam", SharedWith: []string{"home"}})
+	plex.Add(rexToken, plexidtest.Person{ID: 3, Name: "Rex", Owns: []string{"rex-own"}})
+
+	_, logSystem := beaconlog.New(beaconlog.Config{Service: "requests", Level: "error", Format: "json"})
+	t.Cleanup(func() { logSystem.Close(context.Background()) })
+	dir := t.TempDir()
+	h := NewRouter(RouterConfig{
+		APIKey:     config.Secret(testAPIKey),
+		Users:      users.New(testutil.DB(t), users.Options{PlexURL: plex.URL, Product: "Beacon Requests"}, logger),
+		Logger:     logger,
+		StartTime:  time.Now(),
+		DBPath:     filepath.Join(dir, "requests.db"),
+		ConfigFile: filepath.Join(dir, "config.yaml"),
+		WSHub:      ws.NewHub(logger),
+		LogSystem:  logSystem,
+		Static: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("<!doctype html><title>spa</title>"))
+		}),
+	})
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return &testEnv{t: t, srv: srv, plex: plex}
+}
+
+// browser is one person's browser: it keeps cookies.
+type browser struct {
+	e      *testEnv
+	client *http.Client
+	// header is added to every request.
+	header map[string]string
+}
+
+func (e *testEnv) browser() *browser {
+	jar, _ := cookiejar.New(nil)
+	return &browser{e: e, client: &http.Client{Jar: jar}, header: map[string]string{}}
+}
+
+func (b *browser) do(method, path, body string, hdr ...string) (int, string) {
+	b.e.t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), method, b.e.srv.URL+path, strings.NewReader(body))
+	if err != nil {
+		b.e.t.Fatal(err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range b.header {
+		if k == "Host" {
+			req.Host = v
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		b.e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(raw)
+}
+
+// signIn goes through the whole sign-in as the account behind token and
+// returns the last answer.
+func (b *browser) signIn(token string) string {
+	b.e.t.Helper()
+	if code, body := b.do("POST", "/api/v1/auth/plex/start", ""); code != 200 || !strings.Contains(body, "app.plex.tv/auth") {
+		b.e.t.Fatalf("start = %d %s", code, body)
+	}
+	b.e.plex.ApproveLatest(token)
+	code, body := b.do("POST", "/api/v1/auth/plex/check", "")
+	if code != 200 {
+		b.e.t.Fatalf("check = %d %s", code, body)
+	}
+	return body
+}
+
+// people returns an admin browser and a requester browser.
+func (e *testEnv) people() (olive, sam *browser) {
+	e.t.Helper()
+	olive, sam = e.browser(), e.browser()
+	if body := olive.signIn(oliveToken); !strings.Contains(body, `"role":"admin"`) {
+		e.t.Fatalf("Olive = %s", body)
+	}
+	if body := sam.signIn(samToken); !strings.Contains(body, `"role":"requester"`) {
+		e.t.Fatalf("Sam = %s", body)
+	}
+	return olive, sam
+}
+
+func all(lists ...[]endpoint) []endpoint {
+	var out []endpoint
+	for _, l := range lists {
+		out = append(out, l...)
+	}
+	return out
+}
+
+// The test server is reached over 127.0.0.1, the most local address there
+// is. Nothing may answer for that reason.
+func TestAuth_NothingAnswersWithoutSigningIn(t *testing.T) {
+	e := newTestEnv(t)
+	e.people() // the app is set up and in use
+	for _, ep := range all(adminEndpoints, everyoneEndpoints, otherProtected) {
+		for name, hdr := range map[string][]string{
+			"no credentials":       nil,
+			"browser on same site": {"Sec-Fetch-Site", "same-origin"},
+			"wrong api key":        {"X-Api-Key", "not-the-key"},
+			"made-up session":      {"Cookie", middleware.SessionCookieName + "=made-up"},
+		} {
+			code, body := e.browser().do(ep.method, ep.path, ep.body, hdr...)
+			if code != http.StatusUnauthorized {
+				t.Errorf("%s %s with %s = %d; want 401. Body: %.120s", ep.method, ep.path, name, code, body)
+			}
+		}
+	}
+}
+
+func TestAuth_OpenRoutesAreOnlyTheseFew(t *testing.T) {
+	e := newTestEnv(t)
+	b := e.browser()
+	if code, body := b.do("GET", "/health", ""); code != 200 || !strings.Contains(body, "ok") {
+		t.Errorf("/health = %d %s", code, body)
+	}
+	if code, body := b.do("GET", "/", ""); code != 200 || !strings.Contains(body, "spa") {
+		t.Errorf("the page = %d %s", code, body)
+	}
+	code, body := b.do("GET", "/api/v1/auth/me", "")
+	if code != 200 || !strings.Contains(body, `"signed_in":false`) || !strings.Contains(body, `"set_up":false`) {
+		t.Errorf("me = %d %s", code, body)
+	}
+	if code, _ := b.do("POST", "/api/v1/auth/logout", ""); code != http.StatusNoContent {
+		t.Errorf("logout with no session = %d", code)
+	}
+}
+
+func TestAuth_ARequesterCannotDoAnAdminsThings(t *testing.T) {
+	e := newTestEnv(t)
+	olive, sam := e.people()
+
+	for _, ep := range adminEndpoints {
+		if code, body := sam.do(ep.method, ep.path, ep.body); code != http.StatusForbidden {
+			t.Errorf("requester %s %s = %d; want 403. Body: %.120s", ep.method, ep.path, code, body)
+		} else if strings.Contains(body, testAPIKey) {
+			t.Errorf("%s leaked the API key to a requester", ep.path)
+		}
+		if code, _ := olive.do(ep.method, ep.path, ep.body); code == http.StatusForbidden || code == http.StatusUnauthorized {
+			t.Errorf("admin %s %s = %d", ep.method, ep.path, code)
+		}
+		if code, _ := e.browser().do(ep.method, ep.path, ep.body, "X-Api-Key", testAPIKey); code == http.StatusForbidden || code == http.StatusUnauthorized {
+			t.Errorf("api key %s %s = %d", ep.method, ep.path, code)
+		}
+	}
+	for _, ep := range everyoneEndpoints {
+		if code, _ := sam.do(ep.method, ep.path, ep.body); code == http.StatusForbidden || code == http.StatusUnauthorized {
+			t.Errorf("requester %s %s = %d", ep.method, ep.path, code)
+		}
+	}
+
+	// The event stream carries everything, so it is the admin's.
+	wsURL := "ws" + strings.TrimPrefix(e.srv.URL, "http") + "/api/v1/ws"
+	for name, want := range map[string]int{"sam": http.StatusForbidden, "olive": http.StatusSwitchingProtocols} {
+		b := map[string]*browser{"sam": sam, "olive": olive}[name]
+		conn, resp, _ := websocket.Dial(context.Background(), wsURL, &websocket.DialOptions{HTTPClient: b.client})
+		if conn != nil {
+			_ = conn.CloseNow()
+		}
+		if resp == nil || resp.StatusCode != want {
+			t.Errorf("%s opening the event stream = %v; want %d", name, resp, want)
+		}
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+	}
+}
+
+// Every huma operation is in one of the two lists, so a new one cannot
+// slip in without someone deciding who may call it.
+func TestAuth_EveryOperationIsListed(t *testing.T) {
+	e := newTestEnv(t)
+	_, spec := e.browser().do("GET", "/api/openapi.json", "", "X-Api-Key", testAPIKey)
+	listed := map[string]bool{}
+	for _, ep := range all(adminEndpoints, everyoneEndpoints) {
+		listed[ep.path] = true
+	}
+	listed["/api/v1/people/{id}"] = true
+	paths := strings.Split(spec, `"/api/v1/`)[1:]
+	if len(paths) < 4 {
+		t.Fatalf("found %d paths in the API description; the test is not reading it", len(paths))
+	}
+	for _, line := range paths {
+		path := "/api/v1/" + line[:strings.Index(line, `"`)]
+		if strings.Contains(path, "#") || strings.Contains(path, " ") {
+			continue
+		}
+		if !listed[path] && !strings.HasPrefix(path, "/api/v1/system/log") {
+			t.Errorf("%s is not in adminEndpoints or everyoneEndpoints in router_auth_test.go", path)
+		}
+	}
+}
+
+func TestSignIn_ThroughTheRouter(t *testing.T) {
+	e := newTestEnv(t)
+
+	// Not set up: the owner may claim it from the local network only.
+	outside := e.browser()
+	outside.header["X-Forwarded-For"] = "203.0.113.9"
+	if body := outside.signIn(oliveToken); !strings.Contains(body, `"status":"refused"`) || !strings.Contains(body, "same network") {
+		t.Fatalf("first setup from outside = %s", body)
+	}
+	// Nor through a public name that points at the app's local address
+	// (DNS rebinding): the browser is local, the name it used is not.
+	rebind := e.browser()
+	rebind.header["Host"] = "requests.evil.example"
+	if body := rebind.signIn(oliveToken); !strings.Contains(body, `"status":"refused"`) || !strings.Contains(body, "same network") {
+		t.Fatalf("first setup under a public host name = %s", body)
+	}
+	if _, body := e.browser().do("GET", "/api/v1/auth/me", ""); !strings.Contains(body, `"set_up":false`) {
+		t.Fatalf("me after two refused setups = %s", body)
+	}
+
+	olive, sam := e.people()
+
+	if _, body := olive.do("GET", "/api/v1/auth/me", ""); !strings.Contains(body, `"signed_in":true`) || !strings.Contains(body, `"name":"Olive"`) || !strings.Contains(body, `"plex_server":"Server home"`) {
+		t.Errorf("Olive's me = %s", body)
+	}
+	// Once set up, people sign in from anywhere.
+	if body := outside.signIn(samToken); !strings.Contains(body, `"status":"signed_in"`) {
+		t.Errorf("Sam from outside = %s", body)
+	}
+	// No access to the server: refused, no session.
+	rex := e.browser()
+	if body := rex.signIn(rexToken); !strings.Contains(body, `"status":"refused"`) || !strings.Contains(body, "does not have access") {
+		t.Errorf("Rex = %s", body)
+	}
+	if _, body := rex.do("GET", "/api/v1/auth/me", ""); !strings.Contains(body, `"signed_in":false`) {
+		t.Errorf("Rex's me = %s", body)
+	}
+
+	// Someone who knows a sign-in is in progress but did not start it
+	// cannot collect it.
+	victim, thief := e.browser(), e.browser()
+	victim.do("POST", "/api/v1/auth/plex/start", "")
+	e.plex.ApproveLatest(oliveToken)
+	if _, body := thief.do("POST", "/api/v1/auth/plex/check", ""); !strings.Contains(body, `"status":"refused"`) {
+		t.Errorf("a browser that started nothing = %s", body)
+	}
+	thief.do("POST", "/api/v1/auth/plex/start", "")
+	if _, body := thief.do("POST", "/api/v1/auth/plex/check", ""); !strings.Contains(body, `"status":"waiting"`) {
+		t.Errorf("a browser with its own unapproved sign-in = %s", body)
+	}
+
+	// Blocking takes effect on the next request; signing out ends a session.
+	_, list := olive.do("GET", "/api/v1/people", "")
+	samID := between(list, `{"id":"`, `","name":"Sam"`)
+	if code, body := olive.do("PATCH", "/api/v1/people/"+samID, `{"blocked":true}`); code != 200 {
+		t.Fatalf("blocking Sam = %d %s", code, body)
+	}
+	if _, body := sam.do("GET", "/api/v1/auth/me", ""); !strings.Contains(body, `"signed_in":false`) {
+		t.Errorf("blocked Sam's me = %s", body)
+	}
+	oliveID := between(list, `{"id":"`, `","name":"Olive"`)
+	if code, _ := olive.do("PATCH", "/api/v1/people/"+oliveID, `{"role":"requester"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("Olive demoting herself = %d", code)
+	}
+	olive.do("POST", "/api/v1/auth/logout", "")
+	if code, _ := olive.do("GET", "/api/v1/people", ""); code != http.StatusUnauthorized {
+		t.Errorf("after signing out = %d", code)
+	}
+}
+
+func between(s, before, after string) string {
+	j := strings.Index(s, after)
+	if j < 0 {
+		return ""
+	}
+	i := strings.LastIndex(s[:j], before)
+	if i < 0 {
+		return ""
+	}
+	return s[i+len(before) : j]
+}
+
+// A request riding on a cookie must come from the app's own pages.
+func TestAuth_OtherSitesCannotUseTheCookie(t *testing.T) {
+	e := newTestEnv(t)
+	olive, sam := e.people()
+	_, list := olive.do("GET", "/api/v1/people", "")
+	samID := between(list, `{"id":"`, `","name":"Sam"`)
+
+	for name, hdr := range map[string][]string{
+		"cross-site fetch": {"Sec-Fetch-Site", "cross-site"},
+		"same-site fetch":  {"Sec-Fetch-Site", "same-site"},
+		"foreign origin":   {"Origin", "https://evil.example"},
+	} {
+		if code, _ := olive.do("PATCH", "/api/v1/people/"+samID, `{"blocked":true}`, hdr...); code != http.StatusForbidden {
+			t.Errorf("%s = %d; want 403", name, code)
+		}
+		if code, _ := e.browser().do("POST", "/api/v1/auth/plex/start", "", hdr...); code != http.StatusForbidden {
+			t.Errorf("starting a sign-in by %s = %d; want 403", name, code)
+		}
+	}
+	if _, body := sam.do("GET", "/api/v1/auth/me", ""); !strings.Contains(body, `"signed_in":true`) {
+		t.Error("a cross-site request blocked Sam")
+	}
+	// The API key is not ambient, so it is not held to this.
+	if code, _ := e.browser().do("GET", "/api/v1/people", "", "X-Api-Key", testAPIKey, "Sec-Fetch-Site", "cross-site"); code != 200 {
+		t.Errorf("api key from a script = %d", code)
+	}
+}
+
+func TestNoAnswerCarriesAPlexToken(t *testing.T) {
+	e := newTestEnv(t)
+	olive := e.browser()
+	answers := []string{olive.signIn(oliveToken)}
+	sam := e.browser()
+	answers = append(answers, sam.signIn(samToken), e.browser().signIn(rexToken))
+	for _, ep := range all(adminEndpoints, []endpoint{{"GET", "/api/v1/auth/me", ""}}) {
+		_, body := olive.do(ep.method, ep.path, ep.body)
+		answers = append(answers, body)
+	}
+	for _, a := range answers {
+		for _, secret := range []string{oliveToken, samToken, rexToken, "example.com"} {
+			if strings.Contains(a, secret) {
+				t.Errorf("%q appears in an answer: %.200s", secret, a)
+			}
+		}
+	}
+}
+
+func TestSignIn_StartingIsRateLimited(t *testing.T) {
+	e := newTestEnv(t)
+	b := e.browser()
+	limited := false
+	for i := 0; i < 15; i++ {
+		if code, _ := b.do("POST", "/api/v1/auth/plex/start", ""); code == http.StatusTooManyRequests {
+			limited = true
+		}
+	}
+	if !limited {
+		t.Error("15 sign-ins started at once from one address, none refused")
+	}
+}

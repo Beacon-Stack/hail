@@ -1,0 +1,91 @@
+# Requests: notes for Claude Code
+
+Requests is where the people who watch a Beacon library ask for movies and
+shows. It is the only Beacon app meant for people who are not its owner,
+and the one most likely to be reachable from the internet. Registered with
+Pulse as type `request-manager`. Port 8686. The plan is
+`../plans/requests-app.md`; sign-in is built, search and requests are not.
+
+"Requests" is a working name. It lives in one constant,
+`internal/version/version.go`, plus the module path, the `REQUESTS_` env
+prefix and the image name.
+
+## Working here
+
+- Work on a branch and merge through a pull request. Never commit to `main`.
+- `gh` commands target `Beacon-Stack/requests`.
+- `make check` before pushing: lint, Go tests, frontend type-check and tests.
+- Comments say what the code does and why, not how it got that way;
+  history belongs in the commit message.
+- SQL lives in `internal/db/migrations/` and `internal/db/queries/sqlite/`;
+  run `make generate` after changing either and commit
+  `internal/db/generated/` with it. Don't edit generated code by hand.
+- `web/ui/src/shared/` is a copy of the `web-shared` repo. Change it
+  there, not here.
+- IDs are UUID strings; timestamps are RFC3339 UTC strings.
+- The parent folder may hold a `go.work` that does not list this module:
+  run Go with `GOWORK=off` there.
+
+## Layout
+
+```
+cmd/requests/             entry point and wiring
+internal/api/             router, middleware (who is asking), v1 handlers, ws hub
+internal/config/          Viper config (REQUESTS_* env vars)
+internal/db/              SQLite open, goose migrations, sqlc queries
+internal/pulse/           Pulse registration
+internal/events/          in-process event bus
+internal/core/plexid/     plex.tv: sign-in pin, account, the servers it can use
+internal/core/plexidtest/ a stand-in plex.tv for tests
+internal/core/users/      who is let in and as what; sessions
+web/ui/                   React + Vite; phone first, no sidebar
+```
+
+## Regression guard: who gets in
+
+**Run `make test` before touching** `internal/api/middleware/`,
+`internal/api/router.go`, `internal/core/users/` or
+`web/ui/src/lib/auth.ts`. If one of these tests fails, fix the code, not
+the test.
+
+- **No local-network rule.** The other Beacon apps let a browser on the
+  LAN in without a login. Here that would make every visitor an admin.
+  The only use of "is this browser local" is first setup (below).
+- Every `/api` route goes on `protected` (or the huma API mounted on it),
+  never on `r`. The only open routes are `/health`,
+  `/api/v1/auth/{me,plex/start,plex/check,logout}` and the static page.
+- **A huma operation is admin-only unless registered with
+  `v1.ForEveryone(...)`.** List every new operation in `adminEndpoints` or
+  `everyoneEndpoints` in `internal/api/router_auth_test.go`;
+  `TestAuth_EveryOperationIsListed` fails until you do. A route put on
+  chi directly needs `middleware.RequireAdmin` if it is the admin's.
+- An endpoint open to everyone must check ownership itself: a requester
+  reads and changes their own things only. Take the person from
+  `middleware.IdentityFrom(ctx)`, never from the request body.
+- Who is let in (`users.signIn`): the account must own or be shared the
+  configured Plex server, checked at plex.tv at every sign-in. The owner
+  is always admin; others keep the role an admin gave them; blocked
+  people are refused and their sessions end at once.
+- **First setup** (`users.claim`): while no server is configured, only an
+  account that owns a Plex server, signing in from a local address under
+  a local host name, can claim the app. Without this the first stranger
+  to find a fresh install would own it.
+- A sign-in in progress belongs to the browser that started it (the
+  `requests_signin` cookie holds its secret); knowing the pin is not
+  enough.
+- **No Plex token is stored or returned**, and the session cookie's value
+  is stored only as a hash (`TestNothingSecretIsStored`,
+  `TestNoAnswerCarriesAPlexToken`). Later features that call Prism or
+  Pilot must keep their API keys out of every answer too.
+- Capabilities sent to Pulse must not include `content:movies` or
+  `content:tv`: that is how this app will find Prism and Pilot.
+
+plex.tv's answers were checked against the real service on 2026-12-04;
+`plexidtest` copies their shape. The whole sign-in has not yet been done
+by hand with a second Plex account.
+
+## Regression guard: config from environment
+
+Viper's `AutomaticEnv` silently ignores an env var whose key has neither a
+`SetDefault` nor a `BindEnv` in `internal/config/load.go`. When you add a
+setting, add it to `Load` **and** to `TestLoadFromEnv_Critical`.
