@@ -106,6 +106,13 @@ by hand with a second Plex account.
   "Movies/Shows cannot be looked up right now" and nothing else: the
   reason can hold internal addresses, and the caller may be any
   requester. Their API keys stay inside `catalog`.
+- The home page's list buttons and filters are the Discover controls
+  Prism and Pilot use (`shared/Discover.tsx`, `discoverState.ts`), with
+  this app's own search box. `/api/v1/browse` passes the filters on:
+  Prism takes them all, Pilot takes one genre, a service and a rating,
+  so `catalog.BrowseFilter.query` sends a show's list nothing else
+  (`TestBrowse_SendsEachAppTheFiltersItTakes`). Every value is checked
+  here before it is passed along (`TestCatalog_BrowseWithFilters`).
 - One app being down must leave the other half working
   (`TestSearch_OneAppDownLeavesTheOtherHalf`).
 

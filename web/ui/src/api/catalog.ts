@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "./client";
+import type { DiscoverCategory, DiscoverFilters } from "@beacon-shared/discoverState";
 
 export type Kind = "movie" | "show";
 /** none: not in the library. added: there, nothing to watch yet. */
@@ -51,7 +52,52 @@ export interface SearchResults {
   missing: Kind[];
 }
 
-export type Category = "trending" | "popular" | "coming-soon";
+export type Category = DiscoverCategory;
+
+/** One page of a list. */
+export interface BrowsePage {
+  results: Title[];
+  page: number;
+  total_pages: number;
+}
+
+/** A genre or a streaming service a list can be narrowed to. */
+export interface Named {
+  id: number;
+  name: string;
+}
+
+/** What narrows a list. Trending is a fixed list and takes none of it. */
+export interface BrowseOptions {
+  page?: number;
+  filters?: DiscoverFilters;
+  /** Country for streaming services and release dates. */
+  region?: string;
+  enabled?: boolean;
+}
+
+/**
+ * The address of a list. Only what is set is named, and a show's leaves
+ * out what only movies can be narrowed by.
+ */
+export function browsePath(kind: Kind, category: Category, { page = 1, filters, region }: BrowseOptions = {}): string {
+  const q = new URLSearchParams({ kind, category });
+  if (page > 1) q.set("page", String(page));
+  if (region) q.set("region", region);
+  if (filters && category !== "trending") {
+    const genres = kind === "movie" ? filters.genres : filters.genres.slice(0, 1);
+    if (genres.length) q.set("genre", genres.join(","));
+    if (filters.provider) q.set("provider", String(filters.provider));
+    if (filters.minRating) q.set("min_rating", String(filters.minRating));
+    if (kind === "movie") {
+      if (filters.sort) q.set("sort", filters.sort);
+      if (filters.decade) q.set("decade", String(filters.decade));
+      if (filters.runtime) q.set("runtime", filters.runtime);
+      if (filters.language) q.set("language", filters.language);
+    }
+  }
+  return `/browse?${q}`;
+}
 
 /** A TMDB picture at a given width ("w342", "w780", "w185"). */
 export function tmdbImage(path: string | undefined, size: string): string | undefined {
@@ -73,11 +119,35 @@ export function useSearch(query: string) {
   });
 }
 
-export function useBrowse(kind: Kind, category: Category) {
+export function useBrowse(kind: Kind, category: Category, options: BrowseOptions = {}) {
+  const path = browsePath(kind, category, options);
   return useQuery({
-    queryKey: ["browse", kind, category],
-    queryFn: () => apiFetch<{ results: Title[] }>(`/browse?kind=${kind}&category=${category}`).then((r) => r.results),
+    queryKey: ["browse", path],
+    queryFn: () => apiFetch<BrowsePage>(path),
+    enabled: options.enabled ?? true,
     staleTime: 10 * 60_000,
+    retry: false,
+    // Keep the page in view while the next one loads.
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** The genres titles of a kind can be narrowed to. */
+export function useGenres(kind: Kind) {
+  return useQuery({
+    queryKey: ["browse-genres", kind],
+    queryFn: () => apiFetch<Named[]>(`/browse/genres?kind=${kind}`),
+    staleTime: 24 * 60 * 60_000,
+    retry: false,
+  });
+}
+
+/** The streaming services of a country. */
+export function useProviders(kind: Kind, region: string) {
+  return useQuery({
+    queryKey: ["browse-providers", kind, region],
+    queryFn: () => apiFetch<Named[]>(`/browse/providers?kind=${kind}&region=${region}`),
+    staleTime: 24 * 60 * 60_000,
     retry: false,
   });
 }

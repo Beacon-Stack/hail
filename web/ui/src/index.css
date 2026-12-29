@@ -256,6 +256,43 @@
 .rq-search:focus { outline: 2px solid var(--color-accent); outline-offset: 1px; border-color: transparent; }
 .rq-search::-webkit-search-cancel-button { display: none; }
 
+/* The list buttons and filters on the home page. The controls are the
+   ones Prism and Pilot use, sized there for a desk; here they are made
+   big enough to tap, and 16px so a phone does not zoom in on a select. */
+.rq-discover > div:last-child { margin-bottom: 0 !important; }
+.rq-kinds {
+  display: inline-flex;
+  margin-bottom: 12px;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+}
+.rq-kinds button {
+  min-height: 34px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  background: none;
+  cursor: pointer;
+}
+.rq-kinds button[aria-pressed="true"] { color: var(--color-accent); background: var(--color-accent-muted); }
+.rq-kinds button:focus-visible,
+.rq-discover select:focus-visible,
+.rq-discover [role="group"] button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .rq-discover select { font-size: 16px !important; min-height: 40px; max-width: 100% !important; }
+  .rq-discover [role="group"] button { font-size: 14px !important; min-height: 36px; }
+  .rq-discover label { font-size: 14px !important; min-height: 36px; }
+}
+
 /* Posters: a grid for results, a sideways-scrolling row for lists. */
 .rq-grid {
   display: grid;

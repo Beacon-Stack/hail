@@ -84,14 +84,51 @@ type searchOutput struct {
 }
 
 type browseInput struct {
-	Kind     string `query:"kind" enum:"movie,show" required:"true"`
-	Category string `query:"category" enum:"trending,popular,coming-soon" default:"trending"`
+	Kind      string  `query:"kind" enum:"movie,show" required:"true"`
+	Category  string  `query:"category" enum:"trending,popular,top-rated,new,coming-soon" default:"trending"`
+	Page      int     `query:"page" default:"1" minimum:"1" maximum:"500" doc:"Page number (1-based)"`
+	Genre     []int   `query:"genre" maxItems:"8" doc:"TMDB genre ids, comma-separated. A movie must be in every one; shows use the first"`
+	Provider  int     `query:"provider" minimum:"0" doc:"TMDB streaming service id; 0 for any"`
+	MinRating float64 `query:"min_rating" minimum:"0" maximum:"10" doc:"Lowest TMDB score (0-10)"`
+	Region    string  `query:"region" default:"US" pattern:"^[A-Z]{2}$" doc:"Country for streaming services and release dates (ISO 3166-1)"`
+	Sort      string  `query:"sort" enum:"rating,newest,revenue" doc:"Movies: an order that replaces the list's own"`
+	Decade    int     `query:"decade" minimum:"0" maximum:"2100" doc:"Movies: first year of a decade (1990 = 1990-1999); 0 for any"`
+	Runtime   string  `query:"runtime" enum:"short,medium,long" doc:"Movies: under 90 minutes, 90-120 minutes, or over two hours"`
+	Language  string  `query:"language" pattern:"^[a-z]{2}$" doc:"Movies: original language (ISO 639-1)"`
 }
 
 type browseOutput struct {
 	Body struct {
-		Results []titleBody `json:"results"`
+		Results    []titleBody `json:"results"`
+		Page       int         `json:"page"`
+		TotalPages int         `json:"total_pages"`
 	}
+}
+
+type browseKindInput struct {
+	Kind string `query:"kind" enum:"movie,show" required:"true"`
+}
+
+type browseProvidersInput struct {
+	Kind   string `query:"kind" enum:"movie,show" required:"true"`
+	Region string `query:"region" default:"US" pattern:"^[A-Z]{2}$" doc:"Country (ISO 3166-1)"`
+}
+
+type namedBody struct {
+	ID   int    `json:"id" doc:"TMDB id"`
+	Name string `json:"name"`
+}
+
+type namedListOutput struct {
+	Body []namedBody
+}
+
+func toNamed(items []catalog.Named) *namedListOutput {
+	out := &namedListOutput{Body: make([]namedBody, 0, len(items))}
+	for _, it := range items {
+		out.Body = append(out.Body, namedBody{ID: it.ID, Name: it.Name})
+	}
+	return out
 }
 
 type titleInput struct {
@@ -180,17 +217,53 @@ func RegisterCatalogRoutes(api huma.API, svc *catalog.Service, reqs *requests.Se
 		OperationID: "browse-titles",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/browse",
-		Summary:     "Trending, popular and upcoming titles",
+		Summary:     "A list of titles, narrowed by filters",
+		Description: "Lists: trending, popular, top-rated, new (on streaming in the last 60 days) and coming-soon. Trending is a fixed list and takes no filter. sort, decade, runtime, language and more than one genre apply to movies only.",
 		Tags:        []string{"Catalog"},
 	}), func(ctx context.Context, in *browseInput) (*browseOutput, error) {
 		kind := catalog.Kind(in.Kind)
-		items, err := svc.Browse(ctx, kind, in.Category)
+		page, err := svc.Browse(ctx, kind, catalog.BrowseFilter{
+			Category: in.Category, Page: in.Page, Genres: in.Genre, Provider: in.Provider,
+			MinRating: in.MinRating, Region: in.Region, Sort: in.Sort, Decade: in.Decade,
+			Runtime: in.Runtime, Language: in.Language,
+		})
 		if err != nil {
 			return nil, catalogError(kind, err)
 		}
 		out := &browseOutput{}
-		out.Body.Results = toTitles(items, openRequests(ctx, reqs))
+		out.Body.Results = toTitles(page.Items, openRequests(ctx, reqs))
+		out.Body.Page, out.Body.TotalPages = page.Page, page.TotalPages
 		return out, nil
+	})
+
+	huma.Register(api, ForEveryone(huma.Operation{
+		OperationID: "browse-genres",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/browse/genres",
+		Summary:     "The genres a list can be narrowed to",
+		Tags:        []string{"Catalog"},
+	}), func(ctx context.Context, in *browseKindInput) (*namedListOutput, error) {
+		kind := catalog.Kind(in.Kind)
+		genres, err := svc.Genres(ctx, kind)
+		if err != nil {
+			return nil, catalogError(kind, err)
+		}
+		return toNamed(genres), nil
+	})
+
+	huma.Register(api, ForEveryone(huma.Operation{
+		OperationID: "browse-providers",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/browse/providers",
+		Summary:     "The streaming services of a country",
+		Tags:        []string{"Catalog"},
+	}), func(ctx context.Context, in *browseProvidersInput) (*namedListOutput, error) {
+		kind := catalog.Kind(in.Kind)
+		providers, err := svc.Providers(ctx, kind, in.Region)
+		if err != nil {
+			return nil, catalogError(kind, err)
+		}
+		return toNamed(providers), nil
 	})
 
 	detail := func(kind catalog.Kind) func(ctx context.Context, in *titleInput) (*titleOutput, error) {

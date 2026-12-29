@@ -118,17 +118,77 @@ func TestLibrary_IsReadOncePerMinute(t *testing.T) {
 func TestBrowse(t *testing.T) {
 	svc, _, pilot := setup(t)
 	pilot.Have(catalogtest.InLibrary{TMDBID: severance.TMDBID, Files: map[int]int{1: 9, 2: 10}})
-	items, err := svc.Browse(context.Background(), catalog.Show, "trending")
+	page, err := svc.Browse(context.Background(), catalog.Show, catalog.BrowseFilter{Category: "trending"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	items := page.Items
 	got := byTitle(items)
+	if page.Page != 1 || page.TotalPages != 3 {
+		t.Errorf("page %d of %d; want 1 of 3", page.Page, page.TotalPages)
+	}
 	if len(items) != 2 || got["Severance"].Availability != catalog.Available || got["Dune: Prophecy"].Availability != catalog.NotInLibrary {
 		t.Errorf("browse = %+v", items)
 	}
 	pilot.SetDown(true)
-	if _, err := svc.Browse(context.Background(), catalog.Show, "trending"); !errors.Is(err, catalog.ErrUnavailable) {
+	if _, err := svc.Browse(context.Background(), catalog.Show, catalog.BrowseFilter{Category: "trending"}); !errors.Is(err, catalog.ErrUnavailable) {
 		t.Errorf("browse with Pilot down = %v", err)
+	}
+}
+
+// Each app is sent the filters it takes and no others: Prism takes them
+// all; Pilot takes one genre and none of the movie-only ones.
+func TestBrowse_SendsEachAppTheFiltersItTakes(t *testing.T) {
+	svc, prism, pilot := setup(t)
+	filter := catalog.BrowseFilter{
+		Category: "top-rated", Page: 2, Genres: []int{28, 35}, Provider: 8, MinRating: 7.5, Region: "GB",
+		Sort: "newest", Decade: 1990, Runtime: "long", Language: "fr",
+	}
+	page, err := svc.Browse(context.Background(), catalog.Movie, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Page != 2 || page.TotalPages != 3 {
+		t.Errorf("movies: page %d of %d; want 2 of 3", page.Page, page.TotalPages)
+	}
+	want := "category=top-rated&decade=1990&genre=28%2C35&language=fr&min_rating=7.5&page=2&provider=8&region=GB&runtime=long&sort=newest"
+	if got := prism.LastBrowse(); got != want {
+		t.Errorf("Prism was asked\n  %s\nwant\n  %s", got, want)
+	}
+
+	if _, err := svc.Browse(context.Background(), catalog.Show, filter); err != nil {
+		t.Fatal(err)
+	}
+	want = "category=top-rated&genre=28&min_rating=7.5&page=2&provider=8&region=GB"
+	if got := pilot.LastBrowse(); got != want {
+		t.Errorf("Pilot was asked\n  %s\nwant\n  %s", got, want)
+	}
+
+	// Nothing set: only the list is named.
+	if _, err := svc.Browse(context.Background(), catalog.Movie, catalog.BrowseFilter{Category: "popular"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := prism.LastBrowse(); got != "category=popular" {
+		t.Errorf("an empty filter asked Prism %q", got)
+	}
+}
+
+func TestGenresAndProviders(t *testing.T) {
+	svc, _, pilot := setup(t)
+	genres, err := svc.Genres(context.Background(), catalog.Movie)
+	if err != nil || len(genres) != 2 || genres[0] != (catalog.Named{ID: 28, Name: "Action"}) {
+		t.Errorf("movie genres = %+v, %v", genres, err)
+	}
+	if shows, err := svc.Genres(context.Background(), catalog.Show); err != nil || len(shows) != 1 || shows[0].Name != "Drama" {
+		t.Errorf("show genres = %+v, %v", shows, err)
+	}
+	providers, err := svc.Providers(context.Background(), catalog.Show, "GB")
+	if err != nil || len(providers) != 1 || providers[0] != (catalog.Named{ID: 8, Name: "Netflix GB"}) {
+		t.Errorf("providers = %+v, %v", providers, err)
+	}
+	pilot.SetDown(true)
+	if _, err := svc.Genres(context.Background(), catalog.Show); !errors.Is(err, catalog.ErrUnavailable) {
+		t.Errorf("genres with Pilot down = %v", err)
 	}
 }
 
