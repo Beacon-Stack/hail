@@ -68,6 +68,16 @@ type App struct {
 	failAdd string
 	// Calls counts requests by path.
 	Calls map[string]int
+	// lastBrowse is the query of the latest /discover/browse.
+	lastBrowse string
+}
+
+// LastBrowse is the query string of the latest browse the app was asked
+// for, keys in order ("category=popular&page=2").
+func (a *App) LastBrowse() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastBrowse
 }
 
 func newApp(t *testing.T, kind catalog.Kind, key string, titles []Title) *App {
@@ -237,7 +247,30 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 				results = append(results, listItem(t))
 			}
 		}
-		write(map[string]any{"results": results, "page": 1, "total_pages": 1})
+		page := 1
+		if path == "/api/v1/discover/browse" {
+			a.lastBrowse = r.URL.Query().Encode()
+			if n, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && n > 0 {
+				page = n
+			}
+		}
+		// Every browse list is three pages long.
+		total := 1
+		if path == "/api/v1/discover/browse" {
+			total = 3
+		}
+		write(map[string]any{"results": results, "page": page, "total_pages": total})
+
+	case path == "/api/v1/discover/genres":
+		// Real ids: Action for movies, Drama for shows.
+		if a.kind == catalog.Movie {
+			write([]map[string]any{{"id": 28, "name": "Action"}, {"id": 35, "name": "Comedy"}})
+		} else {
+			write([]map[string]any{{"id": 18, "name": "Drama"}})
+		}
+
+	case path == "/api/v1/discover/providers":
+		write([]map[string]any{{"id": 8, "name": "Netflix " + r.URL.Query().Get("region"), "logo_path": "/n.jpg"}})
 
 	case path == "/api/v1/libraries":
 		write(a.libraries)

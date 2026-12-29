@@ -309,18 +309,35 @@ type listItem struct {
 	Rating     float64 `json:"rating"`
 }
 
+// Page is one page of a list.
+type Page struct {
+	Items []Item
+	// Page is the 1-based page these items are.
+	Page int
+	// TotalPages is how many pages the list has.
+	TotalPages int
+}
+
 // list reads one of an app's discover lists and marks what the library
 // has.
 func (s *Service) list(ctx context.Context, kind Kind, path string, query url.Values) ([]Item, error) {
+	page, err := s.listPage(ctx, kind, path, query)
+	return page.Items, err
+}
+
+// listPage is list with the page numbers the app answered with.
+func (s *Service) listPage(ctx context.Context, kind Kind, path string, query url.Values) (Page, error) {
 	var body struct {
-		Results []listItem `json:"results"`
+		Results    []listItem `json:"results"`
+		Page       int        `json:"page"`
+		TotalPages int        `json:"total_pages"`
 	}
 	if err := s.get(ctx, kind, path, query, &body); err != nil {
-		return nil, err
+		return Page{}, err
 	}
 	have, err := s.owns(ctx, kind)
 	if err != nil {
-		return nil, err
+		return Page{}, err
 	}
 	out := make([]Item, 0, len(body.Results))
 	for _, r := range body.Results {
@@ -333,7 +350,7 @@ func (s *Service) list(ctx context.Context, kind Kind, path string, query url.Va
 			PosterPath: r.PosterPath, Rating: r.Rating, Availability: a,
 		})
 	}
-	return out, nil
+	return Page{Items: out, Page: max(body.Page, 1), TotalPages: max(body.TotalPages, 1)}, nil
 }
 
 // Results is a merged list of movies and shows.
@@ -401,12 +418,104 @@ func (s *Service) Search(ctx context.Context, query string) Results {
 	return res
 }
 
-// Categories a list can be browsed by.
-var Categories = []string{"trending", "popular", "coming-soon"}
+// BrowseFilter picks a list and narrows it. The zero value of a field
+// means "any".
+type BrowseFilter struct {
+	// Category is trending, popular, top-rated, new or coming-soon.
+	Category string
+	Page     int
+	// Genres are TMDB genre ids. Movies must be in every one; shows are
+	// filtered by the first only, which is all Pilot takes.
+	Genres []int
+	// Provider is a TMDB streaming service id.
+	Provider  int
+	MinRating float64
+	// Region is the country streaming services and release dates are
+	// for (ISO 3166-1).
+	Region string
 
-// Browse returns one of the "what is out there" lists for one kind.
-func (s *Service) Browse(ctx context.Context, kind Kind, category string) ([]Item, error) {
-	return s.list(ctx, kind, "/api/v1/discover/browse", url.Values{"category": {category}})
+	// The rest narrow movies only: Pilot's lists do not take them.
+
+	// Sort replaces the list's own order: rating, newest or revenue.
+	Sort string
+	// Decade is its first year: 1990 is 1990-1999.
+	Decade int
+	// Runtime is short, medium or long.
+	Runtime string
+	// Language is the original language (ISO 639-1).
+	Language string
+}
+
+// query is the filter as the app for kind takes it. Only what is set is
+// sent, and a show's query leaves out what Pilot does not know.
+func (f BrowseFilter) query(kind Kind) url.Values {
+	q := url.Values{}
+	set := func(key, value string) {
+		if value != "" {
+			q.Set(key, value)
+		}
+	}
+	num := func(key string, n int) {
+		if n > 0 {
+			q.Set(key, strconv.Itoa(n))
+		}
+	}
+	set("category", f.Category)
+	num("page", f.Page)
+	num("provider", f.Provider)
+	if f.MinRating > 0 {
+		q.Set("min_rating", strconv.FormatFloat(f.MinRating, 'f', -1, 64))
+	}
+	set("region", f.Region)
+	genres := f.Genres
+	if kind == Show && len(genres) > 1 {
+		genres = genres[:1]
+	}
+	ids := make([]string, 0, len(genres))
+	for _, g := range genres {
+		if g > 0 {
+			ids = append(ids, strconv.Itoa(g))
+		}
+	}
+	set("genre", strings.Join(ids, ","))
+	if kind == Movie {
+		set("sort", f.Sort)
+		num("decade", f.Decade)
+		set("runtime", f.Runtime)
+		set("language", f.Language)
+	}
+	return q
+}
+
+// Browse returns a page of one of the "what is out there" lists for one
+// kind, narrowed by the filter.
+func (s *Service) Browse(ctx context.Context, kind Kind, f BrowseFilter) (Page, error) {
+	return s.listPage(ctx, kind, "/api/v1/discover/browse", f.query(kind))
+}
+
+// Named is something a list can be narrowed to: a genre or a streaming
+// service.
+type Named struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+// Genres lists the genres titles of a kind can be filtered by.
+func (s *Service) Genres(ctx context.Context, kind Kind) ([]Named, error) {
+	var out []Named
+	if err := s.get(ctx, kind, "/api/v1/discover/genres", nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Providers lists the streaming services of a country.
+func (s *Service) Providers(ctx context.Context, kind Kind, region string) ([]Named, error) {
+	var out []Named
+	if err := s.get(ctx, kind, "/api/v1/discover/providers", url.Values{"region": {region}}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Person is someone in a title's cast.

@@ -64,6 +64,8 @@ var adminEndpoints = []endpoint{
 var everyoneEndpoints = []endpoint{
 	{"GET", "/api/v1/search?q=dune", ""},
 	{"GET", "/api/v1/browse?kind=movie", ""},
+	{"GET", "/api/v1/browse/genres?kind=movie", ""},
+	{"GET", "/api/v1/browse/providers?kind=show", ""},
 	{"GET", "/api/v1/movies/438631", ""},
 	{"GET", "/api/v1/shows/95396", ""},
 	{"GET", "/api/v1/requests", ""},
@@ -484,6 +486,44 @@ func TestCatalog_ARequesterCanSearchAndLearnsNothingElse(t *testing.T) {
 				t.Errorf("%q appears in an answer to a requester: %.200s", secret, a)
 			}
 		}
+	}
+}
+
+// A requester narrows a list: the filters reach Prism, the answer says
+// which page it is, and values that are not what they claim are refused
+// here instead of being passed along.
+func TestCatalog_BrowseWithFilters(t *testing.T) {
+	e := newTestEnv(t)
+	_, sam := e.people()
+
+	code, body := sam.do("GET", "/api/v1/browse?kind=movie&category=top-rated&genre=28,35&min_rating=7&decade=1990&sort=rating&region=GB&page=2", "")
+	if code != 200 || !strings.Contains(body, `"page":2,"total_pages":3`) || !strings.Contains(body, `"title":"Dune"`) {
+		t.Fatalf("browse = %d %s", code, body)
+	}
+	if got, want := e.prism.LastBrowse(), "category=top-rated&decade=1990&genre=28%2C35&min_rating=7&page=2&region=GB&sort=rating"; got != want {
+		t.Errorf("Prism was asked\n  %s\nwant\n  %s", got, want)
+	}
+
+	code, body = sam.do("GET", "/api/v1/browse/genres?kind=movie", "")
+	if code != 200 || !strings.Contains(body, `{"id":28,"name":"Action"}`) {
+		t.Errorf("genres = %d %s", code, body)
+	}
+	code, body = sam.do("GET", "/api/v1/browse/providers?kind=show&region=GB", "")
+	if code != 200 || !strings.Contains(body, `{"id":8,"name":"Netflix GB"}`) || strings.Contains(body, "logo_path") {
+		t.Errorf("providers = %d %s", code, body)
+	}
+
+	asked := e.prism.Count("/api/v1/discover/browse")
+	for _, bad := range []string{
+		"category=everything", "region=gb", "region=GBR", "language=FR", "language=fra", "sort=title",
+		"runtime=epic", "page=0", "page=501", "min_rating=11", "genre=action", "decade=-1",
+	} {
+		if code, _ := sam.do("GET", "/api/v1/browse?kind=movie&"+bad, ""); code != http.StatusUnprocessableEntity {
+			t.Errorf("browse with %s = %d; want 422", bad, code)
+		}
+	}
+	if n := e.prism.Count("/api/v1/discover/browse"); n != asked {
+		t.Errorf("Prism was asked %d more times for values that should have been refused", n-asked)
 	}
 }
 
