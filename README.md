@@ -95,6 +95,25 @@ Interactive docs are at `/api/docs` (admins). Scripts send the API key
 | `POST /api/v1/requests/{id}/approve`, `/decline`, `/retry` | Decide (admin) |
 | `GET /api/v1/people` | Everyone who has signed in (admin) |
 | `PATCH /api/v1/people/{id}` | Change a role, block or unblock (admin) |
+| `GET /metrics` | Metrics for Prometheus (admin) |
+
+## Metrics
+
+`GET /metrics` gives Prometheus the app's internal counts and timings:
+people, sessions, sign-ins, requests and how long the oldest has waited,
+calls to Prism, Pilot and plex.tv, plus HTTP, database, log and memory
+figures. It names no person and no title. It is for admins only, so
+Prometheus (2.55 or later) needs the API key:
+
+```yaml
+scrape_configs:
+  - job_name: hail
+    static_configs:
+      - targets: ["hail:8686"]
+    http_headers:
+      X-Api-Key:
+        secrets: ["<auth.api_key from config.yaml>"]
+```
 
 ## Development
 

@@ -196,6 +196,7 @@ func (a *Auth) StartHandler() http.HandlerFunc {
 			return
 		}
 		if ok, wait := a.limiter.allow(clientAddr(r, a.trust)); !ok {
+			a.users.SignInRateLimited()
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			writeAuthError(w, http.StatusTooManyRequests, "Too many sign-in attempts. Wait a moment and try again.")
 			return

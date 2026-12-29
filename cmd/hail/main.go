@@ -20,10 +20,12 @@ import (
 	beaconlog "github.com/beacon-stack/pulse/pkg/log"
 	"github.com/beacon-stack/pulse/pkg/log/plugins/file"
 	"github.com/beacon-stack/pulse/pkg/log/plugins/loki"
+	"github.com/beacon-stack/pulse/pkg/metrics"
 
 	"github.com/beacon-stack/hail/internal/api"
 	"github.com/beacon-stack/hail/internal/api/middleware"
 	"github.com/beacon-stack/hail/internal/api/ws"
+	"github.com/beacon-stack/hail/internal/appmetrics"
 	"github.com/beacon-stack/hail/internal/config"
 	"github.com/beacon-stack/hail/internal/core/catalog"
 	"github.com/beacon-stack/hail/internal/core/requests"
@@ -68,6 +70,10 @@ func run() error {
 		Level:   cfg.Log.Level,
 		Format:  cfg.Log.Format,
 	})
+	// What /metrics serves. The logger is wrapped first, so every line
+	// written from here on is counted by level.
+	appMetrics := metrics.New(metrics.Options{App: version.AppName, Version: version.Version, BuildTime: version.BuildTime})
+	logger = appMetrics.WrapLogger(logger)
 	slog.SetDefault(logger)
 	defer logSystem.Close(context.Background())
 	addLogSinks(logger, logSystem)
@@ -151,6 +157,7 @@ func run() error {
 	// answering /health when Pulse probes it.
 	pulseMgr := pulse.Start(cfg.Pulse, cfg.Server.Host, cfg.Server.Port, cfg.Auth.APIKey.Value(), logger)
 	defer pulseMgr.Close()
+	pulseMgr.Instrument(appMetrics.Registerer())
 
 	// ── Catalog ───────────────────────────────────────────────────────────
 	// Prism (movies) and Pilot (shows) are found through Pulse each time,
@@ -168,8 +175,22 @@ func run() error {
 	}, nil, logger)
 
 	// ── Requests ──────────────────────────────────────────────────────────
-	// Once a minute, requests being fetched are checked against Prism.
 	requestSvc := requests.New(database.SQL, catalogSvc, logger)
+
+	// ── Metrics ───────────────────────────────────────────────────────────
+	// Before anything below uses the services: this is what makes them
+	// count.
+	appmetrics.Register(appMetrics, appmetrics.Deps{
+		DB:          database.SQL,
+		Users:       userSvc,
+		Catalog:     catalogSvc,
+		Requests:    requestSvc,
+		WSClients:   wsHub.Clients,
+		PulseStatus: pulseMgr.Status,
+	})
+
+	// Once a minute, requests being fetched are checked against Prism
+	// and Pilot.
 	trackCtx, stopTracking := context.WithCancel(context.Background())
 	trackDone := make(chan struct{})
 	go func() {
@@ -194,6 +215,7 @@ func run() error {
 		DBPath:      cfg.Database.Path,
 		ConfigFile:  cfg.ConfigFile,
 		WSHub:       wsHub,
+		Metrics:     appMetrics,
 		PulseStatus: pulseMgr.Status,
 		LogSystem:   logSystem,
 		DockerLogs:  beaconlog.NewDockerLogsReader(),

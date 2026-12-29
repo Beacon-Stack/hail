@@ -35,6 +35,7 @@ the module path, the `HAIL_` env prefix and the image name.
 
 ```
 cmd/hail/             entry point and wiring
+internal/appmetrics/      Hail's own figures on /metrics
 internal/api/             router, middleware (who is asking), v1 handlers, ws hub
 internal/config/          Viper config (HAIL_* env vars)
 internal/db/              SQLite open, goose migrations, sqlc queries
@@ -149,6 +150,35 @@ by hand with a second Plex account.
 - `apiFetch` (shared) shows `errors[0].message` before `detail`, and huma
   puts a wrapped Go error there. Do not pass `err` to `huma.NewError` on
   an endpoint a requester can call.
+
+## Metrics
+
+- `GET /metrics` serves Prometheus text. The core (`beacon_*`, `go_*`,
+  `process_*`) comes from `pulse/pkg/metrics`; Hail's own figures are
+  `hail_*`.
+- **Admins only**: an admin's session, or the API key in `X-Api-Key`
+  (Prometheus 2.55 and later send it with `http_headers`). A requester
+  gets 403, anyone else 401, on the local network too. The other Beacon
+  apps let a local scraper in without a key; that rule must not come
+  here. How many people use the app and what state their requests are in
+  is not a requester's business. The route is on chi, so
+  `middleware.RequireAdmin` guards it, and it is in `adminEndpoints`
+  (`TestMetrics_AreTheAdminsOnly`).
+- **Nothing about a person or a title goes out**: no names, ids, emails,
+  Plex ids, addresses, keys, notes or reasons
+  (`TestMetrics_SayNothingAboutAnyone`). A scrape is copied to another
+  system and kept there.
+- Labels take a fixed handful of values: kind, role, status, outcome,
+  and `target` for Prism or Pilot (`app` is already on every metric).
+  Never a path, a query or an id. A new label value has to be added to
+  the list in that test.
+- Counted from the database or memory at scrape time:
+  `internal/appmetrics`. Counted as it happens: `metrics.go` in
+  `core/users` (sign-ins), `core/plexid` (calls to plex.tv),
+  `core/catalog` (calls to Prism and Pilot, all through `Service.do`)
+  and `core/requests`. Each has an `Instrument` that
+  `appmetrics.Register` calls before the service is used; without it
+  they count nothing.
 
 ## Regression guard: config from environment
 
