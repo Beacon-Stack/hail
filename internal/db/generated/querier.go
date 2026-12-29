@@ -9,7 +9,8 @@ import (
 )
 
 type Querier interface {
-	AddFollower(ctx context.Context, arg AddFollowerParams) error
+	// Changes no row for someone who has already joined.
+	AddFollower(ctx context.Context, arg AddFollowerParams) (int64, error)
 	CountAdmins(ctx context.Context) (int64, error)
 	CreateRequest(ctx context.Context, arg CreateRequestParams) (Request, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) error

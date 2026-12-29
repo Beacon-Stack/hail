@@ -39,6 +39,7 @@ type Client struct {
 	clientID string
 	product  string
 	http     *http.Client
+	metrics  *Metrics
 }
 
 // New returns a client. baseURL is DefaultBaseURL outside tests; a nil
@@ -50,7 +51,15 @@ func New(baseURL, clientID, product string, httpClient *http.Client) *Client {
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), clientID: clientID, product: product, http: httpClient}
 }
 
-func (c *Client) do(ctx context.Context, method, path, token string, out any) error {
+// do makes one call to plex.tv; name is what the metrics call it.
+func (c *Client) do(ctx context.Context, name, method, path, token string, out any) error {
+	start := time.Now()
+	err := c.send(ctx, method, path, token, out)
+	c.metrics.called(name, time.Since(start), err)
+	return err
+}
+
+func (c *Client) send(ctx context.Context, method, path, token string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
 	if err != nil {
 		return fmt.Errorf("plex.tv: building request: %w", err)
@@ -94,7 +103,7 @@ func (c *Client) CreatePin(ctx context.Context) (Pin, error) {
 		ID   int64  `json:"id"`
 		Code string `json:"code"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/api/v2/pins?strong=true", "", &body); err != nil {
+	if err := c.do(ctx, callCreatePin, http.MethodPost, "/api/v2/pins?strong=true", "", &body); err != nil {
 		return Pin{}, err
 	}
 	if body.ID == 0 || body.Code == "" {
@@ -118,7 +127,7 @@ func (c *Client) PinToken(ctx context.Context, pinID int64) (string, error) {
 	var body struct {
 		AuthToken *string `json:"authToken"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/api/v2/pins/"+strconv.FormatInt(pinID, 10), "", &body); err != nil {
+	if err := c.do(ctx, callCheckPin, http.MethodGet, "/api/v2/pins/"+strconv.FormatInt(pinID, 10), "", &body); err != nil {
 		return "", err
 	}
 	if body.AuthToken == nil {
@@ -145,7 +154,7 @@ func (c *Client) Account(ctx context.Context, token string) (Account, error) {
 		FriendlyName string `json:"friendlyName"`
 		Thumb        string `json:"thumb"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/api/v2/user", token, &body); err != nil {
+	if err := c.do(ctx, callAccount, http.MethodGet, "/api/v2/user", token, &body); err != nil {
 		return Account{}, err
 	}
 	if body.ID == 0 {
@@ -179,7 +188,7 @@ func (c *Client) Servers(ctx context.Context, token string) ([]Server, error) {
 		Provides         string `json:"provides"`
 		Owned            bool   `json:"owned"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/api/v2/resources?includeHttps=1", token, &body); err != nil {
+	if err := c.do(ctx, callServers, http.MethodGet, "/api/v2/resources?includeHttps=1", token, &body); err != nil {
 		return nil, err
 	}
 	var out []Server

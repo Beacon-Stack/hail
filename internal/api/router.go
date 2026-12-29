@@ -12,6 +12,7 @@ import (
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 
 	beaconlog "github.com/beacon-stack/pulse/pkg/log"
+	"github.com/beacon-stack/pulse/pkg/metrics"
 
 	"github.com/beacon-stack/hail/internal/api/middleware"
 	v1 "github.com/beacon-stack/hail/internal/api/v1"
@@ -47,6 +48,8 @@ type RouterConfig struct {
 	// non-nil, /api/v1/system/{logs,log-level} are registered.
 	LogSystem  *beaconlog.System
 	DockerLogs *beaconlog.DockerLogsReader
+	// Metrics is what GET /metrics serves. Nil leaves the route out.
+	Metrics *metrics.Registry
 	// Static serves the embedded web UI for every path no API route
 	// matches. Nil serves no UI (tests).
 	Static http.Handler
@@ -56,9 +59,9 @@ type RouterConfig struct {
 //
 // Three rules, held by router_auth_test.go:
 //
-//   - Every /api route except /health and the four auth routes below is
-//     registered on `protected` (or on the huma API mounted on it), never
-//     on `r`, so nothing answers without a session or the API key.
+//   - Every /api route except the four auth routes below is registered on
+//     `protected` (or on the huma API mounted on it), never on `r`, so
+//     nothing answers without a session or the API key. /metrics too.
 //   - There is no "local network needs no login" rule here.
 //   - A huma operation is for admins only unless it says otherwise with
 //     v1.ForEveryone. A new endpoint is closed to requesters until someone
@@ -71,6 +74,8 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	r.Use(middleware.SecurityHeaders)
 	r.Use(middleware.MaxRequestBodySize(1 << 20)) // 1 MiB
 	r.Use(beaconlog.RequestLogger(cfg.Logger, beaconlog.RequestOptions{}))
+	// Outside Recovery, so the 500 a panic becomes is counted.
+	r.Use(cfg.Metrics.Middleware)
 	r.Use(middleware.Recovery(cfg.Logger))
 
 	// Unauthenticated health check for container probes and Pulse.
@@ -99,6 +104,14 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	// are sorted by who may see them.
 	if cfg.WSHub != nil {
 		protected.With(middleware.RequireAdmin).Get("/api/v1/ws", cfg.WSHub.ServeHTTP)
+	}
+
+	// Metrics for Prometheus: an admin's session or the API key, on every
+	// network. The other Beacon apps let a local scraper in without a key;
+	// this one has no local-network rule, and how many people use it and
+	// what they ask for is not a requester's business.
+	if cfg.Metrics != nil {
+		protected.With(middleware.RequireAdmin).Method(http.MethodGet, "/metrics", cfg.Metrics.Handler())
 	}
 
 	humaConfig := huma.DefaultConfig(version.DisplayName+" API", version.Version)

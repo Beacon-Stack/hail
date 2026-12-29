@@ -13,6 +13,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,16 +25,19 @@ import (
 	"time"
 
 	beaconlog "github.com/beacon-stack/pulse/pkg/log"
+	"github.com/beacon-stack/pulse/pkg/metrics"
 	"github.com/coder/websocket"
 
 	"github.com/beacon-stack/hail/internal/api/middleware"
 	"github.com/beacon-stack/hail/internal/api/ws"
+	"github.com/beacon-stack/hail/internal/appmetrics"
 	"github.com/beacon-stack/hail/internal/config"
 	"github.com/beacon-stack/hail/internal/core/catalog"
 	"github.com/beacon-stack/hail/internal/core/catalogtest"
 	"github.com/beacon-stack/hail/internal/core/plexidtest"
 	"github.com/beacon-stack/hail/internal/core/requests"
 	"github.com/beacon-stack/hail/internal/core/users"
+	"github.com/beacon-stack/hail/internal/pulse"
 	"github.com/beacon-stack/hail/internal/testutil"
 )
 
@@ -44,6 +48,8 @@ const (
 	oliveToken = "plex-token-olive"
 	samToken   = "plex-token-sam"
 	rexToken   = "plex-token-rex"
+
+	testPulseURL = "http://pulse.internal:9696"
 )
 
 type endpoint struct{ method, path, body string }
@@ -58,6 +64,8 @@ var adminEndpoints = []endpoint{
 	{"POST", "/api/v1/requests/some-id/approve", ""},
 	{"POST", "/api/v1/requests/some-id/retry", ""},
 	{"POST", "/api/v1/requests/some-id/decline", `{"reason":"no"}`},
+	// On chi, not a huma operation: middleware.RequireAdmin guards it.
+	{"GET", "/metrics", ""},
 }
 
 // everyoneEndpoints answer any signed-in person.
@@ -89,11 +97,15 @@ type testEnv struct {
 	prism *catalogtest.App
 	// pilot is the stand-in Pilot behind show lookups.
 	pilot *catalogtest.App
+	// db and requests are the app's own, for what no route can do.
+	db       *sql.DB
+	requests *requests.Service
 }
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	m := metrics.New(metrics.Options{App: "hail", Version: "test", BuildTime: "now"})
+	logger := m.WrapLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	plex := plexidtest.New(t)
 	plex.Add(oliveToken, plexidtest.Person{ID: 1, Name: "Olive", Owns: []string{"home"}})
 	plex.Add(samToken, plexidtest.Person{ID: 2, Name: "Sam", SharedWith: []string{"home"}})
@@ -111,24 +123,34 @@ func newTestEnv(t *testing.T) *testEnv {
 	cat := catalog.New(catalogtest.Locator(prism, pilot), nil, logger)
 	database := testutil.DB(t)
 	dir := t.TempDir()
+	people := users.New(database, users.Options{PlexURL: plex.URL, Product: "Beacon Hail"}, logger)
+	reqs := requests.New(database, cat, logger)
+	hub := ws.NewHub(logger)
+	appmetrics.Register(m, appmetrics.Deps{
+		DB: database, Users: people, Catalog: cat, Requests: reqs, WSClients: hub.Clients,
+		PulseStatus: func() pulse.Status {
+			return pulse.Status{State: pulse.StateConnected, URL: testPulseURL, ServiceID: "svc-hail-1", AdvertiseURL: "http://hail.internal:8686"}
+		},
+	})
 	h := NewRouter(RouterConfig{
 		APIKey:     config.Secret(testAPIKey),
-		Users:      users.New(database, users.Options{PlexURL: plex.URL, Product: "Beacon Hail"}, logger),
+		Users:      people,
 		Catalog:    cat,
-		Requests:   requests.New(database, cat, logger),
+		Requests:   reqs,
 		Logger:     logger,
 		StartTime:  time.Now(),
 		DBPath:     filepath.Join(dir, "hail.db"),
 		ConfigFile: filepath.Join(dir, "config.yaml"),
-		WSHub:      ws.NewHub(logger),
+		WSHub:      hub,
 		LogSystem:  logSystem,
+		Metrics:    m,
 		Static: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("<!doctype html><title>spa</title>"))
 		}),
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &testEnv{t: t, srv: srv, plex: plex, prism: prism, pilot: pilot}
+	return &testEnv{t: t, srv: srv, plex: plex, prism: prism, pilot: pilot, db: database, requests: reqs}
 }
 
 // browser is one person's browser: it keeps cookies.
@@ -414,6 +436,9 @@ func TestAuth_OtherSitesCannotUseTheCookie(t *testing.T) {
 	} {
 		if code, _ := olive.do("PATCH", "/api/v1/people/"+samID, `{"blocked":true}`, hdr...); code != http.StatusForbidden {
 			t.Errorf("%s = %d; want 403", name, code)
+		}
+		if code, body := olive.do("GET", "/metrics", "", hdr...); code != http.StatusForbidden || strings.Contains(body, "hail_") {
+			t.Errorf("reading the metrics by %s = %d; want 403", name, code)
 		}
 		if code, _ := e.browser().do("POST", "/api/v1/auth/plex/start", "", hdr...); code != http.StatusForbidden {
 			t.Errorf("starting a sign-in by %s = %d; want 403", name, code)

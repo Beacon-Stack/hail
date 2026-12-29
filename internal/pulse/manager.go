@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/beacon-stack/pulse/pkg/sdk"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/beacon-stack/hail/internal/config"
 )
@@ -85,6 +86,18 @@ func start(register registerFunc, cfg config.PulseConfig, serverHost string, ser
 		}
 	}()
 	return m
+}
+
+// Instrument exposes the connection to Pulse as metrics (beacon_pulse_*)
+// from the moment registration succeeds; before that there is no
+// connection to describe. Call it once.
+func (m *Manager) Instrument(reg prometheus.Registerer) {
+	go func() {
+		<-m.done
+		if integ := m.Integration(); integ != nil && integ.Client != nil {
+			integ.Client.Instrument(reg)
+		}
+	}()
 }
 
 // Status returns the current connection state.

@@ -79,6 +79,8 @@ type Service struct {
 	http   *http.Client
 	logger *slog.Logger
 	now    func() time.Time
+	// metrics is set by Instrument; nil leaves calls uncounted.
+	metrics *callMetrics
 
 	mu      sync.Mutex
 	library map[Kind]*librarySnapshot
@@ -133,8 +135,17 @@ func (s *Service) do(ctx context.Context, kind Kind, method, path string, query 
 	}
 	app, err := s.locate(ctx, kind)
 	if err != nil {
+		s.metrics.notLocated(kind, err)
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	start := time.Now()
+	err = s.send(ctx, app, method, path, query, in, out)
+	s.metrics.called(kind, time.Since(start), err)
+	return err
+}
+
+// send is do once the app has been located.
+func (s *Service) send(ctx context.Context, app App, method, path string, query url.Values, in, out any) error {
 	u := strings.TrimRight(app.URL, "/") + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()

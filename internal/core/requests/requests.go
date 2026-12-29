@@ -198,6 +198,8 @@ type Service struct {
 	catalog Catalog
 	logger  *slog.Logger
 	now     func() time.Time
+	// metrics is set by Instrument; nil leaves events uncounted.
+	metrics *eventMetrics
 
 	// searches tracks searches running in the background, so tests and
 	// shutdown can wait for them.
@@ -292,6 +294,7 @@ func (s *Service) Create(ctx context.Context, user users.User, kind catalog.Kind
 			if n == 0 {
 				return Request{}, false, busy
 			}
+			s.metrics.count(kind, eventWidened)
 			if existing, err = s.get(ctx, existing.ID); err != nil {
 				return Request{}, false, err
 			}
@@ -299,12 +302,17 @@ func (s *Service) Create(ctx context.Context, user users.User, kind catalog.Kind
 		if existing.UserID == user.ID {
 			return fromRow(existing), false, nil
 		}
-		if err := s.q.AddFollower(ctx, dbgen.AddFollowerParams{RequestID: existing.ID, UserID: user.ID, CreatedAt: now}); err != nil {
+		added, err := s.q.AddFollower(ctx, dbgen.AddFollowerParams{RequestID: existing.ID, UserID: user.ID, CreatedAt: now})
+		if err != nil {
 			return Request{}, false, fmt.Errorf("joining the request: %w", err)
+		}
+		if added > 0 {
+			s.metrics.count(kind, eventJoined)
 		}
 		s.logger.Info("request joined", "title", existing.Title, "by", user.Name)
 		return fromRow(existing), true, nil
 	}
+	s.metrics.count(kind, eventCreated)
 	s.logger.Info("request made", "title", row.Title, "by", user.Name)
 
 	if user.IsAdmin() {
@@ -445,10 +453,12 @@ func (s *Service) fulfil(ctx context.Context, admin users.User, id, from string)
 		if err := s.decide(ctx, id, from, StatusFailed, admin, "", failureText(kind, addErr), ""); err != nil {
 			return Request{}, err
 		}
+		s.metrics.count(kind, eventFailed)
 	} else {
 		if err := s.decide(ctx, id, from, StatusProcessing, admin, "", "", targetID); err != nil {
 			return Request{}, err
 		}
+		s.metrics.count(kind, eventApproved)
 		s.logger.Info("request approved", "title", row.Title, "by", admin.Name)
 		if kind == catalog.Movie {
 			// The search asks every indexer and can take minutes; the
@@ -507,6 +517,7 @@ func (s *Service) Decline(ctx context.Context, admin users.User, id, reason stri
 	if err := s.decide(ctx, id, row.Status, StatusDeclined, admin, reason, "", row.TargetID); err != nil {
 		return Request{}, err
 	}
+	s.metrics.count(catalog.Kind(row.Kind), eventDeclined)
 	s.logger.Info("request declined", "title", row.Title, "by", admin.Name)
 	updated, err := s.get(ctx, id)
 	if err != nil {
@@ -556,6 +567,7 @@ func (s *Service) Track(ctx context.Context) error {
 			return fmt.Errorf("marking a request available: %w", err)
 		}
 		if n == 1 {
+			s.metrics.count(catalog.Kind(r.Kind), eventFulfilled)
 			s.logger.Info("requested title is ready", "title", r.Title)
 		}
 	}
@@ -571,7 +583,12 @@ func (s *Service) Run(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.Track(ctx); err != nil && ctx.Err() == nil {
+			err := s.Track(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			s.metrics.checked(err)
+			if err != nil {
 				s.logger.Warn("could not check on requests in progress", "error", err)
 			}
 		}

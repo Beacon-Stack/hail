@@ -9,7 +9,7 @@ import (
 	"context"
 )
 
-const addFollower = `-- name: AddFollower :exec
+const addFollower = `-- name: AddFollower :execrows
 INSERT INTO request_followers (request_id, user_id, created_at) VALUES (?, ?, ?)
 ON CONFLICT DO NOTHING
 `
@@ -20,9 +20,13 @@ type AddFollowerParams struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-func (q *Queries) AddFollower(ctx context.Context, arg AddFollowerParams) error {
-	_, err := q.db.ExecContext(ctx, addFollower, arg.RequestID, arg.UserID, arg.CreatedAt)
-	return err
+// Changes no row for someone who has already joined.
+func (q *Queries) AddFollower(ctx context.Context, arg AddFollowerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addFollower, arg.RequestID, arg.UserID, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const createRequest = `-- name: CreateRequest :one

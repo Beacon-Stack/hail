@@ -10,10 +10,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/beacon-stack/pulse/pkg/metrics"
 	"github.com/beacon-stack/pulse/pkg/sdk"
 
 	"github.com/beacon-stack/hail/internal/config"
@@ -234,5 +236,40 @@ func TestPickPeer(t *testing.T) {
 	var none *Manager
 	if _, err := none.FindMediaManager(context.Background(), "content:tv"); !errors.Is(err, ErrNoPeer) {
 		t.Errorf("with no Pulse = %v", err)
+	}
+}
+
+// The connection's metrics appear once registration succeeds, and not
+// before: there is nothing to say about a connection that is not there.
+func TestManager_InstrumentWaitsForTheConnection(t *testing.T) {
+	fake := &fakePulse{}
+	srv := httptest.NewServer(fake.handler())
+	defer srv.Close()
+	reg := metrics.New(metrics.Options{App: "hail"})
+	scrape := func() string {
+		rec := httptest.NewRecorder()
+		reg.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		return rec.Body.String()
+	}
+
+	release := make(chan struct{})
+	m := start(func(cfg config.PulseConfig, host string, port int, key string, logger *slog.Logger) (*Integration, error) {
+		<-release
+		return New(cfg, host, port, key, logger)
+	}, config.PulseConfig{URL: srv.URL, APIKey: "pulse-key"}, "0.0.0.0", 8686, "own-key", discardLogger())
+	defer m.Close()
+	m.Instrument(reg.Registerer())
+	if strings.Contains(scrape(), "beacon_pulse_") {
+		t.Error("the connection is described before there is one")
+	}
+	close(release)
+	waitDone(t, m)
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(scrape(), `beacon_pulse_connected{app="hail"} 1`); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("beacon_pulse_connected never appeared")
+		}
+	}
+	if body := scrape(); strings.Contains(body, srv.URL) || strings.Contains(body, "svc-123") {
+		t.Error("the scrape says where Pulse is or what it calls this app")
 	}
 }

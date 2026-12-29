@@ -11,7 +11,8 @@ SELECT * FROM requests WHERE id = ?;
 SELECT * FROM requests
 WHERE kind = ? AND tmdb_id = ? AND status IN ('pending', 'processing', 'failed');
 
--- name: AddFollower :exec
+-- name: AddFollower :execrows
+-- Changes no row for someone who has already joined.
 INSERT INTO request_followers (request_id, user_id, created_at) VALUES (?, ?, ?)
 ON CONFLICT DO NOTHING;
 

@@ -101,6 +101,8 @@ type Service struct {
 	opts   Options
 	logger *slog.Logger
 	now    func() time.Time
+	// metrics is set by Instrument; nil leaves sign-ins uncounted.
+	metrics *signInMetrics
 
 	mu    sync.Mutex
 	flows map[string]flow
@@ -143,7 +145,7 @@ func (s *Service) plex(ctx context.Context) (*plexid.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return plexid.New(s.opts.PlexURL, id, s.opts.Product, s.opts.HTTPClient), nil
+	return plexid.New(s.opts.PlexURL, id, s.opts.Product, s.opts.HTTPClient).WithMetrics(s.metrics.plexTV()), nil
 }
 
 // Setup says whether the app has been claimed by a Plex server's owner,
@@ -178,6 +180,17 @@ func randomToken() (string, error) {
 // browser that started it to keep, and the plex.tv page where the person
 // approves it.
 func (s *Service) Start(ctx context.Context) (flowID, authURL string, err error) {
+	flowID, authURL, err = s.start(ctx)
+	switch {
+	case errors.Is(err, ErrTooManySignIns):
+		s.metrics.ended(signInRateLimited)
+	case err != nil:
+		s.metrics.ended(signInFailed)
+	}
+	return flowID, authURL, err
+}
+
+func (s *Service) start(ctx context.Context) (flowID, authURL string, err error) {
 	s.mu.Lock()
 	now := s.now()
 	for id, f := range s.flows {
@@ -225,6 +238,8 @@ type Result struct {
 	// browser's cookie and nowhere else.
 	User         User
 	SessionToken string
+	// blocked marks a refusal of someone an admin has blocked.
+	blocked bool
 }
 
 func refused(format string, args ...any) Result {
@@ -245,6 +260,7 @@ func (s *Service) Check(ctx context.Context, flowID string, fromLocal bool) (Res
 	}
 	s.mu.Unlock()
 	if !ok || flowID == "" {
+		s.metrics.ended(signInExpired)
 		return refused("The sign-in took too long. Start again."), nil
 	}
 
@@ -255,6 +271,7 @@ func (s *Service) Check(ctx context.Context, flowID string, fromLocal bool) (Res
 	token, err := client.PinToken(ctx, f.pinID)
 	if errors.Is(err, plexid.ErrPinGone) {
 		s.dropFlow(flowID)
+		s.metrics.ended(signInExpired)
 		return refused("The sign-in took too long. Start again."), nil
 	}
 	if err != nil {
@@ -266,7 +283,9 @@ func (s *Service) Check(ctx context.Context, flowID string, fromLocal bool) (Res
 
 	// Approved: the sign-in is used up whatever happens next.
 	s.dropFlow(flowID)
-	return s.signIn(ctx, client, token, fromLocal)
+	res, err := s.signIn(ctx, client, token, fromLocal)
+	s.metrics.ended(signInOutcome(res, err))
+	return res, err
 }
 
 func (s *Service) dropFlow(flowID string) {
@@ -335,7 +354,9 @@ func (s *Service) signIn(ctx context.Context, client *plexid.Client, token strin
 	default:
 		if existing.Blocked {
 			s.logger.Info("sign-in refused: blocked", "name", existing.Name)
-			return refused("Your access has been turned off. Ask the owner of %s.", orDefault(server.Name, "the Plex server")), nil
+			res := refused("Your access has been turned off. Ask the owner of %s.", orDefault(server.Name, "the Plex server"))
+			res.blocked = true
+			return res, nil
 		}
 		// The server's owner is always an admin. Anyone else keeps the
 		// role an admin gave them.
